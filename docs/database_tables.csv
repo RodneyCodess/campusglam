@@ -11,7 +11,7 @@ provider_profiles,id,integer (auto-increment),Yes,Primary key,Unique number for 
 provider_profiles,user_id,integer,Yes,Points to users.id; unique,The user who owns this profile. Unique = one profile per user
 provider_profiles,business_name,text,No,,"Optional brand name, e.g. 'Nails by Jasmine'"
 provider_profiles,bio,text,No,,Short description written by the provider
-provider_profiles,photo_url,text,No,,Link to the provider's profile picture (stored in S3)
+provider_profiles,photo_url,text,No,"Set only through the /api/providers/me/photo endpoints","Storage key of the profile picture in S3, e.g. 'providers/7/<uuid>.jpg' (despite the name, not a full URL; the API builds the URL). Old rows may hold a full https URL, which is returned as-is"
 provider_profiles,instagram_handle,text,No,,Instagram or other social handle
 provider_profiles,verification_status,text,Yes,"Default 'pending'. One of: pending, verified, rejected",Whether the team has approved this provider
 provider_profiles,is_accepting_bookings,boolean,Yes,Default true,False when the provider isn't taking clients right now
@@ -29,8 +29,8 @@ services,created_at,timestamp,Yes,Default now(),Set automatically when the row i
 ,,,,,
 service_images,id,integer (auto-increment),Yes,Primary key,Unique number for each image
 service_images,service_id,integer,Yes,Points to services.id; delete images if the service is deleted,Which service this photo belongs to
-service_images,image_url,text,Yes,,Link to the photo stored in AWS S3 (never store the image itself in Postgres)
-service_images,display_order,integer,Yes,Default 0,Order the photos appear in; 0 is the cover photo
+service_images,image_url,text,Yes,"At most 6 rows per service (checked in the backend)","Storage key of the photo in S3, e.g. 'services/12/<uuid>.jpg' (despite the name, not a full URL; the API builds the URL so a CDN can be added later without changing data). Never store the image itself in Postgres"
+service_images,display_order,integer,Yes,Default 0,"Order the photos appear in, lowest first; the first one is the cover. New photos get the current highest + 1, so there can be gaps after deletes"
 service_images,created_at,timestamp,Yes,Default now(),Set automatically when the row is created
 ,,,,,
 availability,id,integer (auto-increment),Yes,Primary key,Unique number for each time window

@@ -4,6 +4,7 @@ import type {
   UpdateServiceInput,
 } from "../validation/services";
 import { db } from "./knex";
+import { type PublicServiceImage, withImages } from "./serviceImages";
 
 export interface Service {
   id: number;
@@ -34,6 +35,7 @@ export interface PublicServiceListing {
     full_name: string;
     business_name: string | null;
   };
+  images: PublicServiceImage[];
 }
 
 export async function createService(
@@ -46,14 +48,18 @@ export async function createService(
   return service;
 }
 
-// All of a provider's services, including inactive (deleted) ones.
-export function listServicesByProvider(providerId: number): Promise<Service[]> {
-  return db<Service>("services")
+// All of a provider's services, including inactive (deleted) ones, each
+// with its photos.
+export async function listServicesByProvider(
+  providerId: number,
+): Promise<(Service & { images: PublicServiceImage[] })[]> {
+  const services = await db<Service>("services")
     .where({ provider_id: providerId })
     .orderBy([
       { column: "created_at", order: "desc" },
       { column: "id", order: "desc" },
     ]);
+  return withImages(services);
 }
 
 // Updates a service only if it belongs to this provider. The ownership check
@@ -114,7 +120,7 @@ export async function listPublicServices({
   }
 
   const rows = await query;
-  return rows.map((row) => ({
+  const services = rows.map((row) => ({
     id: row.id,
     category: row.category,
     title: row.title,
@@ -129,4 +135,5 @@ export async function listPublicServices({
       business_name: row.provider_business_name,
     },
   }));
+  return withImages(services);
 }
