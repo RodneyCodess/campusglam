@@ -37,13 +37,13 @@ cp .env.example .env
 ```
 
 - `client/.env` — sets `VITE_API_BASE_URL`, the URL the frontend uses to reach the backend (defaults to `http://localhost:4000`).
-- `server/.env` — sets `PORT` (defaults to `4000`) and `DATABASE_URL` (your local Postgres connection string).
+- `server/.env` — set `DATABASE_URL` (your local Postgres connection string, see below) and your Clerk keys. Leave the rest empty for local development: `PORT` defaults to `4000`, `CORS_ORIGINS` to `http://localhost:5173`, and SSL stays off. The server stops at startup with a list of anything missing. See [CONTRIBUTING.md](CONTRIBUTING.md#production-environment-variables) for what each variable does.
 
 ### 3. Database setup
 
 You need a Postgres database named `beauty_glam`. Pick one option:
 
-**Option A: Postgres installed locally (port 5432).** Create the database with `createdb beauty_glam`. The default `DATABASE_URL` in `server/.env.example` already points to `localhost:5432`.
+**Option A: Postgres installed locally (port 5432).** Create the database with `createdb beauty_glam`, then set `DATABASE_URL=postgres://postgres:postgres@localhost:5432/beauty_glam` in `server/.env` (with your own username and password).
 
 **Option B: Docker (port 5433).** Run:
 

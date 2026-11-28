@@ -261,12 +261,36 @@ npm start           # run the compiled app: node dist/index.js
 What each part needs:
 
 - **`npm run build`** needs TypeScript, a devDependency. Only `src/` is compiled. `scripts/`, `migrations/` and `knexfile.ts` are not part of the app build.
-- **`npm start`** needs only the regular `dependencies`. It reads `PORT`, `DATABASE_URL`, `CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY` from the environment. Set them on the host instead of using a `.env` file.
-- **`npm run migrate`** runs the TypeScript migrations directly. The knex CLI loads them with `ts-node`, a devDependency, so run it somewhere devDependencies are installed: your machine, or the host's build or pre-deploy step. Point it at production by setting `DATABASE_URL` for that one command, e.g. `DATABASE_URL=postgres://... npm run migrate`. Check first with `npx knex migrate:list`, which shows applied and pending migrations without changing anything.
+- **`npm start`** needs only the regular `dependencies`. It reads its settings from environment variables (see [below](#production-environment-variables)). Set them on the host instead of using a `.env` file. If any required one is missing, the server exits right away and lists what to fix.
+- **`npm run migrate`** runs the TypeScript migrations directly. The knex CLI loads them with `ts-node`, a devDependency, so run it somewhere devDependencies are installed and that can reach the database: your machine, or the host's build or pre-deploy step. It uses the same database settings as the app (`DATABASE_URL`, `DATABASE_SSL`, `DATABASE_SSL_CA_FILE`), so set those three for that one command. It doesn't need the Clerk or CORS variables. Check first with `npx knex migrate:list`, which shows applied and pending migrations without changing anything.
 - If the host removes devDependencies before migrations run, move `ts-node` from `devDependencies` to `dependencies`.
 - Don't run `npm run seed:dev` against production. It refuses when `NODE_ENV=production`.
 
 Run migrations **before** starting the new version of the app, so the new code never runs against old tables.
+
+### Production environment variables
+
+| Variable | Required? | What it's for | Example |
+|---|---|---|---|
+| `NODE_ENV` | Set it in production | `production` turns on the production checks: `CORS_ORIGINS` becomes required, and `seed:dev` refuses to run. | `production` |
+| `PORT` | No (default `4000`) | The port the server listens on. In App Runner, set it to the same port as the service's **Port** setting. | `8080` |
+| `DATABASE_URL` | Yes | Postgres connection string. Don't add `?sslmode=...` when `DATABASE_SSL=true`: the server refuses that, because it would override the certificate settings. | `postgres://campusglam:PASSWORD@campusglam.abc123.us-east-1.rds.amazonaws.com:5432/beauty_glam` |
+| `DATABASE_SSL` | For RDS | `true` encrypts the database connection and verifies the server's certificate. Leave it unset (or `false`) for local Docker Postgres. | `true` |
+| `DATABASE_SSL_CA_FILE` | For RDS | Path to the certificate authority bundle used to verify the database's certificate. Relative to `server/`. | `certs/rds-global-bundle.pem` |
+| `CLERK_PUBLISHABLE_KEY` | Yes | Clerk key used to check sign-ins. Use the **production** instance's key. | `pk_live_...` |
+| `CLERK_SECRET_KEY` | Yes | Clerk secret key. Treat it like a password: store it as a secret in App Runner, never in git. | `sk_live_...` |
+| `CORS_ORIGINS` | Yes in production | Comma-separated websites allowed to call the API from a browser: scheme + host (+ port), no path. Outside production it defaults to `http://localhost:5173`. | `https://campusglam.app,https://www.campusglam.app` |
+
+**SSL for AWS RDS.** RDS certificates are signed by Amazon's own certificate authority, which Node doesn't trust by default. Download Amazon's bundle once into the repo (it only contains public certificates, so it's safe to commit):
+
+```bash
+mkdir -p server/certs
+curl -o server/certs/rds-global-bundle.pem https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem
+```
+
+Then set `DATABASE_SSL=true` and `DATABASE_SSL_CA_FILE=certs/rds-global-bundle.pem`. Don't switch certificate checking off instead (`rejectUnauthorized: false`). The connection would still be encrypted, but the app would accept *any* server claiming to be the database, including an attacker's.
+
+**App Runner settings.** Set the health check to **HTTP** with path **`/health`**. It needs no login and doesn't touch the database, so a slow database won't get the app restarted.
 
 ---
 
