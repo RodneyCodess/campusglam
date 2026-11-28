@@ -19,6 +19,12 @@ export const SERVICE_CATEGORIES = [
   "other",
 ] as const;
 
+// Must match services_audience_check in the add_audience_to_services
+// migration. Meant for haircut services, but any service may set it.
+export const SERVICE_AUDIENCES = ["mens", "womens", "all"] as const;
+
+export type ServiceAudience = (typeof SERVICE_AUDIENCES)[number];
+
 const MAX_PRICE = 1000;
 
 const category = z.enum(SERVICE_CATEGORIES, {
@@ -58,9 +64,15 @@ const serviceFields = {
     .int("Duration must be a whole number of minutes")
     .min(5, "Duration must be at least 5 minutes")
     .max(480, "Duration must be 480 minutes (8 hours) or less"),
+  // Optional when creating; the database default is "all".
+  audience: z
+    .enum(SERVICE_AUDIENCES, {
+      error: `Audience must be one of: ${SERVICE_AUDIENCES.join(", ")}`,
+    })
+    .optional(),
 };
 
-// POST /api/services: everything required except description.
+// POST /api/services: everything required except description and audience.
 export const createServiceSchema = z.strictObject(serviceFields);
 
 // PATCH /api/services/:id: any of the fields above, plus is_active

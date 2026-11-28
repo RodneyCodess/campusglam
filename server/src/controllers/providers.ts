@@ -129,7 +129,8 @@ export async function getProvider(
   }
 }
 
-// GET /api/providers?q=&max_price=&area=&limit=20&offset=0
+// GET /api/providers?q=&category=&haircut=&min_price=&max_price=&area=&min_rating=
+//   &new_only=&limit=20&offset=0
 // The browse feed, in a daily rotating order (see listPublicProviders).
 export async function listProviders(
   req: Request,

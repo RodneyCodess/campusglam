@@ -105,6 +105,8 @@ body:has(.browse) .bottom-tabs {
 .browse button:focus-visible,
 .browse-search-input:focus-visible,
 .browse-select:focus-visible,
+.browse-service-find:focus-visible,
+.browse-price-input:focus-visible,
 .browse-card:focus-visible {
   outline: 2px solid var(--gold);
   outline-offset: 2px;
@@ -221,17 +223,54 @@ body:has(.browse) .bottom-tabs {
   color: var(--stone);
 }
 
+/* The native arrow ignores padding in some browsers (Safari), so draw our
+   own chevron and leave room for it on the right. */
 .browse-select {
   height: 44px;
+  padding: 0 40px 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background-color: var(--ink);
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--stone) 50%),
+    linear-gradient(135deg, var(--stone) 50%, transparent 50%);
+  background-position:
+    calc(100% - 21px) 50%,
+    calc(100% - 16px) 50%;
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
+  color: var(--ivory);
+  font: inherit;
+  appearance: none;
+  cursor: pointer;
+}
+
+/* Service: "Find a service" box + category chips */
+.browse-service-find {
+  box-sizing: border-box;
+  /* Extra space (on top of the group's 8px gap) before the chips. */
+  margin-bottom: 12px;
+  width: 100%;
+  height: 40px;
   padding: 0 12px;
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--ink);
   color: var(--ivory);
   font: inherit;
+  font-size: 0.9375rem;
 }
 
-.browse-price-options {
+.browse-service-find::placeholder {
+  color: var(--placeholder);
+}
+
+.browse-service-find:focus {
+  border-color: var(--gold);
+}
+
+/* Toggle chips (Service and Rating). Selected chips are gold. */
+.browse-options {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
@@ -260,6 +299,81 @@ body:has(.browse) .bottom-tabs {
   font-weight: 600;
 }
 
+.browse-filter-note {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--stone);
+}
+
+/* Price: Min – Max boxes */
+.browse-price-range {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.browse-price-field {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.browse-price-label {
+  font-size: 0.8125rem;
+  color: var(--stone);
+}
+
+.browse-price-input-wrap {
+  position: relative;
+}
+
+.browse-price-currency {
+  position: absolute;
+  top: 50%;
+  left: 10px;
+  transform: translateY(-50%);
+  color: var(--stone);
+  pointer-events: none;
+}
+
+.browse-price-input {
+  box-sizing: border-box;
+  width: 100%;
+  height: 44px;
+  padding: 0 10px 0 22px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--ink);
+  color: var(--ivory);
+  font: inherit;
+}
+
+.browse-price-input::placeholder {
+  color: var(--placeholder);
+}
+
+.browse-price-input:focus {
+  border-color: var(--gold);
+}
+
+.browse-price-separator {
+  height: 44px;
+  line-height: 44px;
+  color: var(--stone);
+}
+
+.browse-price-hint {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--stone);
+}
+
+.browse-price-reset {
+  font-size: 0.875rem;
+}
+
 .browse-clear-filters {
   align-self: flex-start;
   padding: 0;
@@ -284,7 +398,7 @@ body:has(.browse) .bottom-tabs {
 .browse-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 20px;
+  gap: 30px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -526,7 +640,7 @@ body:has(.browse) .bottom-tabs {
 
   .browse-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 16px;
+    gap: 26px;
   }
 }
 
