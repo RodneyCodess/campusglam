@@ -129,8 +129,8 @@ export async function getProvider(
   }
 }
 
-// GET /api/providers?limit=20&offset=0
-// Newest providers first, for the browse page.
+// GET /api/providers?q=&max_price=&area=&limit=20&offset=0
+// The browse feed, in a daily rotating order (see listPublicProviders).
 export async function listProviders(
   req: Request,
   res: Response,
@@ -144,7 +144,7 @@ export async function listProviders(
     }
 
     const { limit, offset } = parsed.data;
-    const providers = await listPublicProviders(limit, offset);
+    const providers = await listPublicProviders(parsed.data);
     res.json({ providers, limit, offset });
   } catch (err) {
     next(err);

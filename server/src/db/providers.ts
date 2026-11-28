@@ -1,5 +1,7 @@
 import type {
+  CampusArea,
   CreateProviderInput,
+  ListProvidersQuery,
   UpdateProviderInput,
 } from "../validation/providers";
 import { db } from "./knex";
@@ -15,6 +17,7 @@ export interface ProviderProfile {
   instagram_handle: string | null;
   verification_status: "pending" | "verified" | "rejected";
   is_accepting_bookings: boolean;
+  campus_area: CampusArea | null;
   created_at: Date;
 }
 
@@ -29,7 +32,16 @@ export interface PublicProvider extends ProviderRating {
   instagram_handle: string | null;
   verification_status: "pending" | "verified";
   is_accepting_bookings: boolean;
+  campus_area: CampusArea | null;
   created_at: Date;
+}
+
+// A provider on the browse page: the public fields plus a summary of the
+// services that matched the filters.
+export interface ProviderListing extends PublicProvider {
+  categories: string[]; // distinct categories of all their active services
+  min_price: string; // lowest matching price, e.g. "25.00"
+  service_count: number; // number of matching services
 }
 
 // Computed from reviews on every read, never stored.
@@ -59,6 +71,7 @@ const PUBLIC_PROVIDER_COLUMNS = [
   "provider_profiles.instagram_handle",
   "provider_profiles.verification_status",
   "provider_profiles.is_accepting_bookings",
+  "provider_profiles.campus_area",
   "provider_profiles.created_at",
 ];
 
@@ -162,16 +175,93 @@ export function findActiveServicesByProviderId(
     .select("id", "category", "title", "description", "price", "duration_min");
 }
 
-export async function listPublicProviders(
-  limit: number,
-  offset: number,
-): Promise<PublicProvider[]> {
-  const rows = await publicProvidersQuery()
-    .orderBy([
-      { column: "provider_profiles.created_at", order: "desc" },
-      { column: "provider_profiles.id", order: "desc" },
-    ])
+// Escapes LIKE wildcards so a search for "50%" or "a_b" matches that text
+// literally. The backslash itself is escaped first.
+function escapeLike(text: string): string {
+  return text.replace(/[\\%_]/g, (char) => `\\${char}`);
+}
+
+// The browse feed. S is a provider's active services, limited to
+// price <= max_price when given. A provider is listed when S isn't empty and
+// q (if given) is in their business name, their full name, or the title or
+// category of a service in S.
+//
+// Order is a daily shuffle: md5(id || today's date in New York). It changes
+// every day without a scheduled job, and stays the same all day, so
+// limit/offset pages never repeat or skip a provider.
+export async function listPublicProviders({
+  q,
+  max_price,
+  area,
+  limit,
+  offset,
+}: ListProvidersQuery): Promise<ProviderListing[]> {
+  const inS = (query: ReturnType<typeof db>) => {
+    query.where("services.is_active", true);
+    if (max_price !== undefined) {
+      query.where("services.price", "<=", max_price);
+    }
+    return query;
+  };
+
+  // One row per provider: the summary of S, plus categories from all of
+  // their active services. min_price/service_count are NULL/0 when S is
+  // empty, and the HAVING drops those providers.
+  const priceFilter = max_price === undefined ? "TRUE" : "price <= ?";
+  const priceBindings = max_price === undefined ? [] : [max_price];
+  const summary = db("services")
+    .where("is_active", true)
+    .groupBy("provider_id")
+    .select(
+      "provider_id",
+      db.raw("array_agg(DISTINCT category ORDER BY category) AS categories"),
+      db.raw(
+        `MIN(price) FILTER (WHERE ${priceFilter}) AS min_price`,
+        priceBindings,
+      ),
+      db.raw(
+        `(COUNT(*) FILTER (WHERE ${priceFilter}))::int AS service_count`,
+        priceBindings,
+      ),
+    )
+    .havingRaw(`COUNT(*) FILTER (WHERE ${priceFilter}) > 0`, priceBindings)
+    .as("summary");
+
+  const query = publicProvidersQuery()
+    .join(summary, "summary.provider_id", "provider_profiles.id")
+    .select("summary.categories", "summary.min_price", "summary.service_count")
+    .orderByRaw(
+      `md5(provider_profiles.id::text || to_char(now() AT TIME ZONE 'America/New_York', 'YYYY-MM-DD')), provider_profiles.id`,
+    )
     .limit(limit)
     .offset(offset);
+
+  if (area) {
+    query.where("provider_profiles.campus_area", area);
+  }
+
+  if (q) {
+    const pattern = `%${escapeLike(q)}%`;
+    query.where((match) => {
+      match
+        .whereRaw("provider_profiles.business_name ILIKE ? ESCAPE '\\'", [
+          pattern,
+        ])
+        .orWhereRaw("users.full_name ILIKE ? ESCAPE '\\'", [pattern])
+        .orWhereExists(
+          inS(
+            db("services")
+              .select(db.raw("1"))
+              .whereRaw("services.provider_id = provider_profiles.id"),
+          ).where((service) => {
+            service
+              .whereRaw("services.title ILIKE ? ESCAPE '\\'", [pattern])
+              .orWhereRaw("services.category ILIKE ? ESCAPE '\\'", [pattern]);
+          }),
+        );
+    });
+  }
+
+  const rows = await query;
   return rows.map(toPublicProvider);
 }
