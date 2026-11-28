@@ -1,18 +1,11 @@
 // Must match CAMPUS_AREAS in server/src/validation/providers.ts.
-export const CAMPUS_AREAS = [
-  "north_campus",
-  "south_campus",
-  "downtown",
-  "off_campus",
-] as const;
+export const CAMPUS_AREAS = ["north_campus", "south_campus"] as const;
 
 export type CampusArea = (typeof CAMPUS_AREAS)[number];
 
 export const CAMPUS_AREA_LABELS: Record<CampusArea, string> = {
   north_campus: "North Campus",
   south_campus: "South Campus",
-  downtown: "Downtown",
-  off_campus: "Off-campus",
 };
 
 // One provider in the GET /api/providers feed. See docs/api.md.
@@ -36,8 +29,13 @@ export interface ProviderListItem {
 
 export interface ListProvidersParams {
   q?: string; // 2 to 50 characters
-  max_price?: number;
+  category?: string[]; // sent comma-separated; see docs/api.md for values
+  haircut?: string[]; // "mens", "womens"; sent comma-separated
+  min_price?: number; // 0 or more, at most max_price
+  max_price?: number; // more than 0
   area?: CampusArea;
+  min_rating?: number; // 1 to 5
+  new_only?: boolean;
   limit?: number;
   offset?: number;
 }

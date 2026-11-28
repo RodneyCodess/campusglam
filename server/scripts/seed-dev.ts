@@ -31,6 +31,7 @@ interface SeedService {
   description?: string;
   price: string;
   duration_min: number;
+  audience?: "mens" | "womens" | "all"; // defaults to "all"
   is_active?: boolean;
 }
 
@@ -39,8 +40,7 @@ interface SeedProvider {
   business_name: string;
   bio: string;
   instagram_handle: string | null;
-  campus_area:
-    "north_campus" | "south_campus" | "downtown" | "off_campus" | null;
+  campus_area: "north_campus" | "south_campus" | null;
   verification_status: "pending" | "verified" | "rejected";
   created_days_ago: number;
   services: SeedService[];
@@ -63,12 +63,14 @@ const PROVIDERS: SeedProvider[] = [
         title: "Classic cut",
         price: "20.00",
         duration_min: 45,
+        audience: "mens",
       },
       {
         category: "haircut",
         title: "Neckline cleanup",
         price: "12.00",
         duration_min: 20,
+        audience: "mens",
       },
       {
         category: "other",
@@ -114,7 +116,7 @@ const PROVIDERS: SeedProvider[] = [
     business_name: "Velvet Hair",
     bio: "Long styling sessions, quick styles and regular maintenance.",
     instagram_handle: "velvethair",
-    campus_area: "off_campus",
+    campus_area: "north_campus",
     verification_status: "pending",
     created_days_ago: 5,
     services: [
@@ -143,9 +145,9 @@ const PROVIDERS: SeedProvider[] = [
   {
     full_name: "Daniel Okafor",
     business_name: "The Style Co",
-    bio: "Signature cuts, buzz cuts and wash-and-style downtown.",
+    bio: "Signature cuts, buzz cuts and wash-and-style.",
     instagram_handle: null,
-    campus_area: "downtown",
+    campus_area: "south_campus",
     verification_status: "verified",
     created_days_ago: 200,
     services: [
@@ -154,12 +156,14 @@ const PROVIDERS: SeedProvider[] = [
         title: "Signature cut",
         price: "22.00",
         duration_min: 40,
+        audience: "womens",
       },
       {
         category: "haircut",
         title: "Buzz cut",
         price: "14.00",
         duration_min: 20,
+        audience: "all",
       },
       {
         category: "hair",
@@ -256,7 +260,7 @@ const PROVIDERS: SeedProvider[] = [
     business_name: "Polished Studio",
     bio: "Full style setups and regular touch-ups.",
     instagram_handle: "polished.studio",
-    campus_area: "off_campus",
+    campus_area: "north_campus",
     verification_status: "verified",
     created_days_ago: 150,
     services: [
@@ -281,7 +285,7 @@ const PROVIDERS: SeedProvider[] = [
     business_name: "Rejected Test Studio",
     bio: "Seed row that should never be shown.",
     instagram_handle: null,
-    campus_area: "downtown",
+    campus_area: "south_campus",
     verification_status: "rejected",
     created_days_ago: 3,
     services: [
@@ -389,6 +393,7 @@ async function seed() {
             description: service.description ?? null,
             price: service.price,
             duration_min: service.duration_min,
+            audience: service.audience ?? "all",
             is_active: service.is_active ?? true,
             created_at: createdAt,
           })),

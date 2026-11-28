@@ -14,6 +14,7 @@ export interface Service {
   // Postgres decimals arrive as strings (e.g. "40.00") to avoid rounding.
   price: string;
   duration_min: number;
+  audience: "mens" | "womens" | "all";
   is_active: boolean;
   created_at: Date;
 }
@@ -26,6 +27,7 @@ export interface PublicServiceListing {
   description: string | null;
   price: string;
   duration_min: number;
+  audience: "mens" | "womens" | "all";
   created_at: Date;
   provider: {
     id: number;
@@ -91,6 +93,7 @@ export async function listPublicServices({
       "services.description",
       "services.price",
       "services.duration_min",
+      "services.audience",
       "services.created_at",
       "provider_profiles.id as provider_id",
       "users.full_name as provider_full_name",
@@ -118,6 +121,7 @@ export async function listPublicServices({
     description: row.description,
     price: row.price,
     duration_min: row.duration_min,
+    audience: row.audience,
     created_at: row.created_at,
     provider: {
       id: row.provider_id,

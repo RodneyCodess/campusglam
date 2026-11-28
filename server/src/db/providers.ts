@@ -60,6 +60,7 @@ export interface PublicService {
   // Postgres decimals arrive as strings (e.g. "40.00") to avoid rounding.
   price: string;
   duration_min: number;
+  audience: "mens" | "womens" | "all";
 }
 
 const PUBLIC_PROVIDER_COLUMNS = [
@@ -172,7 +173,64 @@ export function findActiveServicesByProviderId(
   return db("services")
     .where({ provider_id: providerId, is_active: true })
     .orderBy("created_at", "asc")
-    .select("id", "category", "title", "description", "price", "duration_min");
+    .select(
+      "id",
+      "category",
+      "title",
+      "description",
+      "price",
+      "duration_min",
+      "audience",
+    );
+}
+
+// Which services count, as one SQL condition on "services" (is_active is
+// checked separately):
+//   (category in `category` OR a haircut for a chosen `haircut` audience)
+//   AND min_price <= price <= max_price
+// The OR part only applies when category or haircut is given. A haircut
+// marked "all" matches both "mens" and "womens".
+function serviceFilter({
+  category = [],
+  haircut = [],
+  min_price,
+  max_price,
+}: Pick<
+  ListProvidersQuery,
+  "category" | "haircut" | "min_price" | "max_price"
+>): { sql: string; bindings: (string | number)[] } {
+  const conditions: string[] = [];
+  const bindings: (string | number)[] = [];
+  const placeholders = (list: readonly unknown[]) =>
+    list.map(() => "?").join(", ");
+
+  const kinds: string[] = [];
+  if (category.length > 0) {
+    kinds.push(`services.category IN (${placeholders(category)})`);
+    bindings.push(...category);
+  }
+  if (haircut.length > 0) {
+    const audiences = [...haircut, "all"];
+    kinds.push(
+      `(services.category = ? AND services.audience IN (${placeholders(audiences)}))`,
+    );
+    bindings.push("haircut", ...audiences);
+  }
+  if (kinds.length > 0) {
+    conditions.push(`(${kinds.join(" OR ")})`);
+  }
+  if (min_price !== undefined) {
+    conditions.push("services.price >= ?");
+    bindings.push(min_price);
+  }
+  if (max_price !== undefined) {
+    conditions.push("services.price <= ?");
+    bindings.push(max_price);
+  }
+  return {
+    sql: conditions.length > 0 ? conditions.join(" AND ") : "TRUE",
+    bindings,
+  };
 }
 
 // Escapes LIKE wildcards so a search for "50%" or "a_b" matches that text
@@ -181,50 +239,52 @@ function escapeLike(text: string): string {
   return text.replace(/[\\%_]/g, (char) => `\\${char}`);
 }
 
-// The browse feed. S is a provider's active services, limited to
-// price <= max_price when given. A provider is listed when S isn't empty and
-// q (if given) is in their business name, their full name, or the title or
-// category of a service in S.
+// The browse feed. S is a provider's active services that match the service
+// filters (see serviceFilter). A provider is listed when S isn't empty and q
+// (if given) is in their business name, their full name, or the title or
+// category of a service in S. min_rating and new_only filter the provider,
+// not services.
 //
 // Order is a daily shuffle: md5(id || today's date in New York). It changes
 // every day without a scheduled job, and stays the same all day, so
 // limit/offset pages never repeat or skip a provider.
 export async function listPublicProviders({
   q,
+  category,
+  haircut,
+  min_price,
   max_price,
   area,
+  min_rating,
+  new_only,
   limit,
   offset,
 }: ListProvidersQuery): Promise<ProviderListing[]> {
-  const inS = (query: ReturnType<typeof db>) => {
-    query.where("services.is_active", true);
-    if (max_price !== undefined) {
-      query.where("services.price", "<=", max_price);
-    }
-    return query;
-  };
+  const filter = serviceFilter({ category, haircut, min_price, max_price });
+  const inS = (query: ReturnType<typeof db>) =>
+    query
+      .where("services.is_active", true)
+      .whereRaw(filter.sql, filter.bindings);
 
   // One row per provider: the summary of S, plus categories from all of
   // their active services. min_price/service_count are NULL/0 when S is
-  // empty, and the HAVING drops those providers.
-  const priceFilter = max_price === undefined ? "TRUE" : "price <= ?";
-  const priceBindings = max_price === undefined ? [] : [max_price];
+  // empty, and the HAVING drops those providers. FILTER uses the same
+  // condition as inS, so the count and price always describe S.
+  const sFilter = filter.sql;
+  const sBindings = filter.bindings;
   const summary = db("services")
     .where("is_active", true)
     .groupBy("provider_id")
     .select(
       "provider_id",
       db.raw("array_agg(DISTINCT category ORDER BY category) AS categories"),
+      db.raw(`MIN(price) FILTER (WHERE ${sFilter}) AS min_price`, sBindings),
       db.raw(
-        `MIN(price) FILTER (WHERE ${priceFilter}) AS min_price`,
-        priceBindings,
-      ),
-      db.raw(
-        `(COUNT(*) FILTER (WHERE ${priceFilter}))::int AS service_count`,
-        priceBindings,
+        `(COUNT(*) FILTER (WHERE ${sFilter}))::int AS service_count`,
+        sBindings,
       ),
     )
-    .havingRaw(`COUNT(*) FILTER (WHERE ${priceFilter}) > 0`, priceBindings)
+    .havingRaw(`COUNT(*) FILTER (WHERE ${sFilter}) > 0`, sBindings)
     .as("summary");
 
   const query = publicProvidersQuery()
@@ -238,6 +298,18 @@ export async function listPublicProviders({
 
   if (area) {
     query.where("provider_profiles.campus_area", area);
+  }
+
+  // Compared with the rounded average the API shows, so a card showing 4.0
+  // always passes min_rating=4. No reviews means rating_avg is NULL, which
+  // never passes.
+  if (min_rating !== undefined) {
+    query.where("ratings.rating_avg", ">=", min_rating);
+  }
+
+  // Same rule as the client's "New" badge: created less than 14 days ago.
+  if (new_only) {
+    query.whereRaw("provider_profiles.created_at > now() - interval '14 days'");
   }
 
   if (q) {

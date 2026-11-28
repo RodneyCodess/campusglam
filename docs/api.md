@@ -37,7 +37,7 @@ A provider profile is what makes a user a provider ("Become a provider"). Each u
 | `instagram_handle` | string or null | Optional. Letters, numbers, `.` and `_`, up to 30. A leading `@` is removed. |
 | `photo_url` | string or null | Optional. Must be an `https://` link. |
 | `is_accepting_bookings` | boolean | Optional. Defaults to `true`. |
-| `campus_area` | string or null | Optional. Where the provider works: `north_campus`, `south_campus`, `downtown` or `off_campus`. `null` clears it. Used by the browse page's location filter. |
+| `campus_area` | string or null | Optional. Where the provider works: `north_campus` or `south_campus`. `null` clears it. Used by the browse page's location filter. |
 
 `verification_status` starts as `pending` and is only changed by the team. Public endpoints show `pending` and `verified` providers and hide `rejected` ones.
 
@@ -139,7 +139,8 @@ Response `200`:
       "title": "Gel manicure",
       "description": null,
       "price": "25.00",
-      "duration_min": 60
+      "duration_min": 60,
+      "audience": "all"
     }
   ]
 }
@@ -158,16 +159,21 @@ Query parameters (all optional):
 | Parameter | Rules |
 |---|---|
 | `q` | Search text, 2–50 characters after trimming. Case-insensitive. `%` and `_` are matched as plain characters. |
+| `category` | Service categories, comma-separated (`category=braids,nails`) or repeated (`category=braids&category=nails`). Each must be one of `braids`, `makeup`, `nails`, `lashes`, `haircut`, `skincare`, `hair`, `locs`, `other`. Duplicates are ignored. Services in one of them count (see `haircut` for how the two combine). |
+| `haircut` | Haircut audiences, comma-separated or repeated like `category`. Each must be `mens` or `womens`. `mens` counts `haircut` services whose `audience` is `mens` or `all`; `womens` counts those whose `audience` is `womens` or `all`. |
+| `min_price` | Number, 0 or more. Only services priced at or above it count. Can't be more than `max_price`. |
 | `max_price` | Number more than 0. Only services priced at or below it count. |
-| `area` | One of `north_campus`, `south_campus`, `downtown`, `off_campus`. |
+| `area` | `north_campus` or `south_campus`. |
+| `min_rating` | Number from 1 to 5. Only providers whose `rating_avg` is at least this are listed. Providers with no reviews are left out. |
+| `new_only` | `true` or `false` (default). When `true`, only providers created in the last 14 days are listed. |
 | `limit` | 1–50, default 20. |
 | `offset` | Default 0. |
 
-**Which providers are listed.** Call a provider's active services, limited to `price <= max_price` when `max_price` is given, their *matching services*. A provider is listed only if they have at least one matching service, and, when `q` is given, `q` appears in their `business_name` or `full_name`, or in the `title` or `category` of one of their matching services. When `area` is given, only providers with that `campus_area` are listed (providers with no area are left out).
+**Which providers are listed.** Call a provider's active services, limited, when `category` or `haircut` is given, to services that match at least one of them (a `category` in the list, OR a `haircut` service for a chosen audience), then to `price >= min_price` when `min_price` is given and `price <= max_price` when `max_price` is given (both inclusive), their *matching services*. A provider is listed only if they have at least one matching service, and, when `q` is given, `q` appears in their `business_name` or `full_name`, or in the `title` or `category` of one of their matching services. When `area` is given, only providers with that `campus_area` are listed (providers with no area are left out). When `min_rating` is given, it's compared with the rounded `rating_avg` the response shows, so a provider shown as `4.0` passes `min_rating=4`. When `new_only=true`, only providers whose `created_at` is less than 14 days before now are listed (the same rule as the browse page's "New" badge).
 
 **Order.** A daily shuffle: providers are sorted by `md5(id || today's date)`, then `id`, where today's date is the date in `America/New_York` (`YYYY-MM-DD`). The order changes each day, and stays the same all day, so paging with `limit` and `offset` never repeats or skips a provider. Searches and filters use the same order. The order changes at midnight New York time, so someone paging across midnight may see a provider twice.
 
-Example: `GET /api/providers?q=braids&max_price=60&area=off_campus&limit=12&offset=0`
+Example: `GET /api/providers?q=braids&category=braids,locs&haircut=womens&min_price=20&max_price=60&area=south_campus&min_rating=4&new_only=true&limit=12&offset=0`
 
 Response `200`:
 
@@ -199,13 +205,13 @@ Response `200`:
 
 | Field | Meaning |
 |---|---|
-| `categories` | Distinct categories of all the provider's active services, sorted A–Z. Not limited by `max_price`. |
+| `categories` | Distinct categories of all the provider's active services, sorted A–Z. Not limited by `category`, `haircut`, `min_price` or `max_price`. |
 | `min_price` | Lowest price among the matching services, as a string like `"25.00"` (same as other prices). |
 | `service_count` | Number of matching services. |
 
 There's no total count. If a page comes back with fewer than `limit` providers, it's the last page.
 
-Errors: `400` invalid `q`, `max_price`, `area`, `limit` or `offset` (for example, `q` shorter than 2 characters).
+Errors: `400` invalid `q`, `category`, `haircut`, `min_price`, `max_price`, `area`, `min_rating`, `new_only`, `limit` or `offset` (for example, `q` shorter than 2 characters, an unknown `category`, or `min_price` more than `max_price`).
 
 ### Ratings
 
@@ -233,6 +239,7 @@ A service is something a provider offers, like "Gel manicure". Endpoints marked 
 | `description` | string or null | Optional. Up to 1000 characters. `""` or `null` clears it. |
 | `price` | number | Required when creating. More than 0, up to 1000, at most 2 decimal places (e.g. `25` or `19.99`). |
 | `duration_min` | integer | Required when creating. Whole minutes, 5�480. |
+| `audience` | string | Optional. Who the service is for: `mens`, `womens` or `all`. Defaults to `all` when creating. Meant for `haircut` services (the browse page's Men's and Women's haircut filters use it), but any service may set it. |
 | `is_active` | boolean | `PATCH` only. `false` hides the service; `true` brings it back. |
 
 `price` is sent as a number but returned as a string like `"19.99"`, which is how Postgres returns decimals.
@@ -264,6 +271,7 @@ Response `201`:
   "description": "Includes shaping and cuticle care.",
   "price": "25.00",
   "duration_min": 60,
+  "audience": "all",
   "is_active": true,
   "created_at": "2026-11-05T19:00:00.000Z"
 }
@@ -287,6 +295,7 @@ Response `200`: an array of services (same shape as the `POST` response).
     "description": "Includes shaping and cuticle care.",
     "price": "25.00",
     "duration_min": 60,
+    "audience": "all",
     "is_active": false,
     "created_at": "2026-11-05T19:00:00.000Z"
   }
@@ -342,6 +351,7 @@ Response `200`:
       "description": "Includes shaping and cuticle care.",
       "price": "25.00",
       "duration_min": 60,
+      "audience": "all",
       "created_at": "2026-11-05T19:00:00.000Z",
       "provider": {
         "id": 7,

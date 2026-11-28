@@ -13,8 +13,10 @@ export function listProviders(
 ): Promise<ListProvidersResponse> {
   const search = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) {
-    if (value !== undefined && value !== "") {
-      search.set(key, String(value));
+    // Lists (category) go comma-separated: category=braids,nails.
+    const text = Array.isArray(value) ? value.join(",") : value;
+    if (text !== undefined && text !== "") {
+      search.set(key, String(text));
     }
   }
   const query = search.toString();

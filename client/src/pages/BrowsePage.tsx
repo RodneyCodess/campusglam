@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { FormEvent } from "react";
+import type { FormEvent, KeyboardEvent } from "react";
 import { Link, useSearchParams } from "react-router";
 import { listProviders } from "../api/providers";
 import { useApi } from "../hooks/useApi";
@@ -13,19 +13,50 @@ import {
 
 const PAGE_SIZE = 12;
 const SEARCH_DEBOUNCE_MS = 300;
+const PRICE_DEBOUNCE_MS = 300;
+const PRICE_MAX_LENGTH = 8; // room for "1000.00"
 const SEARCH_MIN = 2;
 const SEARCH_MAX = 50;
 const NEW_PROVIDER_DAYS = 14;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-const PRICE_OPTIONS = [
-  { label: "Any", value: null },
-  { label: "Under $20", value: 20 },
-  { label: "Under $40", value: 40 },
-  { label: "Under $60", value: 60 },
+// The Service filter's chips, in display order. Each one is a value of a
+// GET /api/providers list parameter: `haircut` (mens, womens) or `category`
+// (SERVICE_CATEGORIES in server/src/validation/services.ts). Selected chips
+// are ORed together by the server.
+const SERVICE_FILTERS = [
+  {
+    id: "haircut-mens",
+    label: "Men's haircuts",
+    param: "haircut",
+    value: "mens",
+  },
+  {
+    id: "haircut-womens",
+    label: "Women's haircuts",
+    param: "haircut",
+    value: "womens",
+  },
+  { id: "nails", label: "Nails", param: "category", value: "nails" },
+  { id: "lashes", label: "Lashes", param: "category", value: "lashes" },
+  { id: "makeup", label: "Makeup", param: "category", value: "makeup" },
 ] as const;
 
-type PriceValue = (typeof PRICE_OPTIONS)[number]["value"];
+type ServiceFilter = (typeof SERVICE_FILTERS)[number];
+type ServiceFilterId = ServiceFilter["id"];
+
+// The values of one URL/API parameter for a selection, in chip order.
+function paramValues(
+  selected: readonly ServiceFilterId[],
+  param: ServiceFilter["param"],
+): string[] {
+  return SERVICE_FILTERS.filter(
+    (option) => option.param === param && selected.includes(option.id),
+  ).map((option) => option.value);
+}
+
+// The "4+ stars" chip.
+const MIN_RATING = 4;
 
 const CATEGORY_LABELS: Record<string, string> = {
   braids: "Braids",
@@ -39,6 +70,51 @@ const CATEGORY_LABELS: Record<string, string> = {
   other: "Other",
 };
 
+type PriceRange = { min: number | null; max: number | null };
+
+// Parses one price box. "" -> null (no limit); "$25", "19.99" -> a number.
+function parsePrice(text: string): number | null | "negative" | "invalid" {
+  const trimmed = text.trim().replace(/^\$/, "");
+  if (trimmed === "") {
+    return null;
+  }
+  if (/^-\s*\$?\d/.test(trimmed)) {
+    return "negative";
+  }
+  if (!/^(\d+(\.\d*)?|\.\d+)$/.test(trimmed)) {
+    return "invalid";
+  }
+  return Number(trimmed);
+}
+
+// Checks the Min/Max pair. Returns the range to use, or a hint explaining
+// why it's ignored.
+function parsePriceRange(
+  minText: string,
+  maxText: string,
+): { range: PriceRange } | { hint: string } {
+  const min = parsePrice(minText);
+  const max = parsePrice(maxText);
+  if (min === "negative" || max === "negative") {
+    return { hint: "Prices can't be negative." };
+  }
+  if (min === "invalid" || max === "invalid") {
+    return { hint: "Enter prices as numbers, like 25." };
+  }
+  if (max === 0) {
+    return { hint: "Max must be more than $0." };
+  }
+  if (min !== null && max !== null && min > max) {
+    return { hint: "Min can't be more than max." };
+  }
+  return { range: { min, max } };
+}
+
+// 20 -> "20", null -> "" (for the URL and the input boxes).
+function priceToText(value: number | null): string {
+  return value === null ? "" : String(value);
+}
+
 // Reads the filters from the URL, ignoring values the UI can't show.
 function readFilters(params: URLSearchParams) {
   const q = (params.get("q") ?? "").slice(0, SEARCH_MAX);
@@ -46,16 +122,52 @@ function readFilters(params: URLSearchParams) {
   const area = CAMPUS_AREAS.includes(rawArea as CampusArea)
     ? (rawArea as CampusArea)
     : null;
-  const rawPrice = Number(params.get("max_price"));
-  const maxPrice: PriceValue =
-    PRICE_OPTIONS.find((option) => option.value === rawPrice)?.value ?? null;
-  return { q, area, maxPrice };
+  // A hand-edited URL with a bad price range is ignored (all prices).
+  const parsed = parsePriceRange(
+    params.get("min_price") ?? "",
+    params.get("max_price") ?? "",
+  );
+  const { min: minPrice, max: maxPrice } =
+    "range" in parsed ? parsed.range : { min: null, max: null };
+  // ?haircut=mens&category=nails,lashes. Values without a chip (old links
+  // with category=braids, say) are dropped.
+  const picked = {
+    category: (params.get("category") ?? "").split(","),
+    haircut: (params.get("haircut") ?? "").split(","),
+  };
+  const services: ServiceFilterId[] = SERVICE_FILTERS.filter((option) =>
+    picked[option.param].includes(option.value),
+  ).map((option) => option.id);
+  const fourPlus = params.get("min_rating") === String(MIN_RATING);
+  const newOnly = params.get("new_only") === "true";
+  return { q, area, minPrice, maxPrice, services, fourPlus, newOnly };
 }
 
 export default function BrowsePage() {
   const api = useApi();
   const [searchParams, setSearchParams] = useSearchParams();
-  const { q: urlQ, area, maxPrice } = readFilters(searchParams);
+  const {
+    q: urlQ,
+    area,
+    minPrice,
+    maxPrice,
+    services,
+    fourPlus,
+    newOnly,
+  } = readFilters(searchParams);
+  // Strings, so the request below only reruns when the selection changes.
+  const categoryKey = paramValues(services, "category").join(",");
+  const haircutKey = paramValues(services, "haircut").join(",");
+
+  // "Find a service" only narrows which chips are shown; it isn't sent.
+  const [serviceFind, setServiceFind] = useState("");
+  const findText = serviceFind.trim().toLowerCase();
+  // Selected chips stay visible so they can always be unselected.
+  const visibleServices = SERVICE_FILTERS.filter(
+    (option) =>
+      option.label.toLowerCase().includes(findText) ||
+      services.includes(option.id),
+  );
 
   // The search box updates instantly; the URL (and the request) follow after
   // a pause in typing.
@@ -70,6 +182,26 @@ export default function BrowsePage() {
       setSearchText(urlQ);
     }
   }
+
+  // Same pattern for the price boxes: they update instantly, and the URL
+  // follows after a pause, but only when the range is valid.
+  const [minText, setMinText] = useState(priceToText(minPrice));
+  const [maxText, setMaxText] = useState(priceToText(maxPrice));
+  const [syncedPrice, setSyncedPrice] = useState({
+    min: minPrice,
+    max: maxPrice,
+  });
+  if (syncedPrice.min !== minPrice || syncedPrice.max !== maxPrice) {
+    setSyncedPrice({ min: minPrice, max: maxPrice });
+    if (parsePrice(minText) !== minPrice) {
+      setMinText(priceToText(minPrice));
+    }
+    if (parsePrice(maxText) !== maxPrice) {
+      setMaxText(priceToText(maxPrice));
+    }
+  }
+  const parsedPrice = parsePriceRange(minText, maxText);
+  const priceHint = "hint" in parsedPrice ? parsedPrice.hint : null;
 
   const [filtersOpen, setFiltersOpen] = useState(false);
 
@@ -87,8 +219,21 @@ export default function BrowsePage() {
   // q is only sent once it's long enough; the server rejects shorter ones.
   const apiQ = urlQ.trim().length >= SEARCH_MIN ? urlQ.trim() : undefined;
   const searchTooShort = searchText.trim().length === 1;
-  const hasActiveFilters = urlQ !== "" || area !== null || maxPrice !== null;
-  const activeFilterCount = (area ? 1 : 0) + (maxPrice ? 1 : 0);
+  const hasPriceFilter = minPrice !== null || maxPrice !== null;
+  const hasActiveFilters =
+    urlQ !== "" ||
+    area !== null ||
+    hasPriceFilter ||
+    services.length > 0 ||
+    fourPlus ||
+    newOnly;
+  const activeFilterCount =
+    (services.length > 0 ? 1 : 0) +
+    (area ? 1 : 0) +
+    (hasPriceFilter ? 1 : 0) +
+    (fourPlus ? 1 : 0) +
+    (newOnly ? 1 : 0);
+  const priceBoxesEmpty = minText.trim() === "" && maxText.trim() === "";
 
   const updateParams = useCallback(
     (changes: Record<string, string | null>) => {
@@ -120,6 +265,34 @@ export default function BrowsePage() {
     return () => clearTimeout(timer);
   }, [searchText, urlQ, updateParams]);
 
+  // Copies a valid price range into the URL. Both bounds go together, so the
+  // URL never holds a min bigger than the max.
+  const applyPrice = useCallback(
+    (range: PriceRange) => {
+      updateParams({
+        min_price: priceToText(range.min),
+        max_price: priceToText(range.max),
+      });
+    },
+    [updateParams],
+  );
+
+  // Debounce: copy the price boxes into the URL 300ms after typing stops.
+  // An invalid range is ignored (the hint explains why).
+  const priceValid = "range" in parsedPrice;
+  const pendingMin = priceValid ? parsedPrice.range.min : null;
+  const pendingMax = priceValid ? parsedPrice.range.max : null;
+  useEffect(() => {
+    if (!priceValid || (pendingMin === minPrice && pendingMax === maxPrice)) {
+      return;
+    }
+    const timer = setTimeout(
+      () => applyPrice({ min: pendingMin, max: pendingMax }),
+      PRICE_DEBOUNCE_MS,
+    );
+    return () => clearTimeout(timer);
+  }, [priceValid, pendingMin, pendingMax, minPrice, maxPrice, applyPrice]);
+
   const loadPage = useCallback(
     async (offset: number) => {
       const requestId = ++latestRequest.current;
@@ -135,8 +308,13 @@ export default function BrowsePage() {
       try {
         const page = await listProviders(api, {
           q: apiQ,
+          category: categoryKey ? categoryKey.split(",") : undefined,
+          haircut: haircutKey ? haircutKey.split(",") : undefined,
           area: area ?? undefined,
+          min_price: minPrice ?? undefined,
           max_price: maxPrice ?? undefined,
+          min_rating: fourPlus ? MIN_RATING : undefined,
+          new_only: newOnly || undefined,
           limit: PAGE_SIZE,
           offset,
         });
@@ -171,7 +349,17 @@ export default function BrowsePage() {
         }
       }
     },
-    [api, apiQ, area, maxPrice],
+    [
+      api,
+      apiQ,
+      categoryKey,
+      haircutKey,
+      area,
+      minPrice,
+      maxPrice,
+      fourPlus,
+      newOnly,
+    ],
   );
 
   // Start over from the first page whenever the search or filters change.
@@ -190,8 +378,35 @@ export default function BrowsePage() {
     updateParams({ q: null });
   }
 
+  // Enter applies a valid price range right away instead of waiting.
+  function handlePriceKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.key === "Enter" && "range" in parsedPrice) {
+      applyPrice(parsedPrice.range);
+    }
+  }
+
+  function clearPrice() {
+    setMinText("");
+    setMaxText("");
+    updateParams({ min_price: null, max_price: null });
+  }
+
+  function toggleService(id: ServiceFilterId) {
+    const next = services.includes(id)
+      ? services.filter((picked) => picked !== id)
+      : [...services, id];
+    // Saved in chip order, so the same selection always gives the same URL.
+    updateParams({
+      category: paramValues(next, "category").join(","),
+      haircut: paramValues(next, "haircut").join(","),
+    });
+  }
+
   function clearAll() {
     setSearchText("");
+    setServiceFind("");
+    setMinText("");
+    setMaxText("");
     setSearchParams(new URLSearchParams());
   }
 
@@ -200,7 +415,7 @@ export default function BrowsePage() {
       <header className="browse-header">
         <h1 className="browse-title">Browse UB students</h1>
         <p className="browse-subtitle">
-          Cuts, braids, nails, lashes and more, from students near you.
+          Find and support UB student businesses.
         </p>
       </header>
 
@@ -258,6 +473,43 @@ export default function BrowsePage() {
           className={`browse-filters${filtersOpen ? " browse-filters--open" : ""}`}
           aria-label="Filters"
         >
+          <fieldset className="browse-filter-group browse-fieldset">
+            <legend className="browse-filter-label">Service</legend>
+            <label
+              htmlFor="browse-service-find"
+              className="browse-visually-hidden"
+            >
+              Find a service
+            </label>
+            <input
+              id="browse-service-find"
+              className="browse-service-find"
+              type="search"
+              placeholder="Find a service"
+              autoComplete="off"
+              maxLength={SEARCH_MAX}
+              value={serviceFind}
+              onChange={(event) => setServiceFind(event.target.value)}
+              aria-controls="browse-service-options"
+            />
+            <div id="browse-service-options" className="browse-options">
+              {visibleServices.map((option) => (
+                <button
+                  key={option.id}
+                  type="button"
+                  className="browse-option"
+                  aria-pressed={services.includes(option.id)}
+                  onClick={() => toggleService(option.id)}
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
+            {visibleServices.length === 0 && (
+              <p className="browse-filter-note">No services match.</p>
+            )}
+          </fieldset>
+
           <div className="browse-filter-group">
             <label htmlFor="browse-area" className="browse-filter-label">
               Location
@@ -279,23 +531,109 @@ export default function BrowsePage() {
 
           <fieldset className="browse-filter-group browse-fieldset">
             <legend className="browse-filter-label">Price</legend>
-            <div className="browse-price-options">
-              {PRICE_OPTIONS.map((option) => (
-                <button
-                  key={option.label}
-                  type="button"
-                  className="browse-option"
-                  aria-pressed={maxPrice === option.value}
-                  onClick={() =>
-                    updateParams({
-                      max_price:
-                        option.value === null ? null : String(option.value),
-                    })
-                  }
+            <div className="browse-price-range">
+              <div className="browse-price-field">
+                <label
+                  htmlFor="browse-min-price"
+                  className="browse-price-label"
                 >
-                  {option.label}
-                </button>
-              ))}
+                  Min
+                </label>
+                <div className="browse-price-input-wrap">
+                  <span className="browse-price-currency" aria-hidden="true">
+                    $
+                  </span>
+                  <input
+                    id="browse-min-price"
+                    className="browse-price-input"
+                    type="text"
+                    inputMode="decimal"
+                    placeholder="Any"
+                    autoComplete="off"
+                    maxLength={PRICE_MAX_LENGTH}
+                    value={minText}
+                    onChange={(event) => setMinText(event.target.value)}
+                    onKeyDown={handlePriceKeyDown}
+                    aria-invalid={priceHint !== null}
+                    aria-describedby={
+                      priceHint ? "browse-price-hint" : undefined
+                    }
+                  />
+                </div>
+              </div>
+              <span className="browse-price-separator" aria-hidden="true">
+                –
+              </span>
+              <div className="browse-price-field">
+                <label
+                  htmlFor="browse-max-price"
+                  className="browse-price-label"
+                >
+                  Max
+                </label>
+                <div className="browse-price-input-wrap">
+                  <span className="browse-price-currency" aria-hidden="true">
+                    $
+                  </span>
+                  <input
+                    id="browse-max-price"
+                    className="browse-price-input"
+                    type="text"
+                    inputMode="decimal"
+                    placeholder="Any"
+                    autoComplete="off"
+                    maxLength={PRICE_MAX_LENGTH}
+                    value={maxText}
+                    onChange={(event) => setMaxText(event.target.value)}
+                    onKeyDown={handlePriceKeyDown}
+                    aria-invalid={priceHint !== null}
+                    aria-describedby={
+                      priceHint ? "browse-price-hint" : undefined
+                    }
+                  />
+                </div>
+              </div>
+            </div>
+            {priceHint && (
+              <p id="browse-price-hint" className="browse-price-hint">
+                {priceHint}
+              </p>
+            )}
+            <button
+              type="button"
+              className="browse-clear-filters browse-price-reset"
+              onClick={clearPrice}
+              disabled={!hasPriceFilter && priceBoxesEmpty}
+            >
+              All prices
+            </button>
+          </fieldset>
+
+          <fieldset className="browse-filter-group browse-fieldset">
+            <legend className="browse-filter-label">Rating</legend>
+            <div className="browse-options">
+              <button
+                type="button"
+                className="browse-option"
+                aria-pressed={fourPlus}
+                onClick={() =>
+                  updateParams({
+                    min_rating: fourPlus ? null : String(MIN_RATING),
+                  })
+                }
+              >
+                {MIN_RATING}+ stars
+              </button>
+              <button
+                type="button"
+                className="browse-option"
+                aria-pressed={newOnly}
+                onClick={() =>
+                  updateParams({ new_only: newOnly ? null : "true" })
+                }
+              >
+                New only
+              </button>
             </div>
           </fieldset>
 
@@ -303,7 +641,12 @@ export default function BrowsePage() {
             type="button"
             className="browse-clear-filters"
             onClick={clearAll}
-            disabled={!hasActiveFilters && searchText === ""}
+            disabled={
+              !hasActiveFilters &&
+              searchText === "" &&
+              priceBoxesEmpty &&
+              serviceFind === ""
+            }
           >
             Clear filters
           </button>
@@ -431,7 +774,9 @@ function ProviderCard({ provider }: { provider: ProviderListItem }) {
 
       <div className="browse-card-body">
         <h2 className="browse-card-name">{name}</h2>
-        {provider.campus_area && (
+        {/* Older rows may still hold an area the app no longer offers
+            ("downtown", "off_campus"); show nothing for those. */}
+        {provider.campus_area && CAMPUS_AREA_LABELS[provider.campus_area] && (
           <p className="browse-card-area">
             {CAMPUS_AREA_LABELS[provider.campus_area]}
           </p>
