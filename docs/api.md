@@ -37,6 +37,7 @@ A provider profile is what makes a user a provider ("Become a provider"). Each u
 | `instagram_handle` | string or null | Optional. Letters, numbers, `.` and `_`, up to 30. A leading `@` is removed. |
 | `photo_url` | string or null | Optional. Must be an `https://` link. |
 | `is_accepting_bookings` | boolean | Optional. Defaults to `true`. |
+| `campus_area` | string or null | Optional. Where the provider works: `north_campus`, `south_campus`, `downtown` or `off_campus`. `null` clears it. Used by the browse page's location filter. |
 
 `verification_status` starts as `pending` and is only changed by the team. Public endpoints show `pending` and `verified` providers and hide `rejected` ones.
 
@@ -50,7 +51,8 @@ Request:
 {
   "bio": "Gel and acrylic nails in Ellicott.",
   "business_name": "Nails by Jasmine",
-  "instagram_handle": "@nailsbyjas"
+  "instagram_handle": "@nailsbyjas",
+  "campus_area": "north_campus"
 }
 ```
 
@@ -66,6 +68,7 @@ Response `201`:
   "instagram_handle": "nailsbyjas",
   "verification_status": "pending",
   "is_accepting_bookings": true,
+  "campus_area": "north_campus",
   "created_at": "2026-11-05T18:20:00.000Z"
 }
 ```
@@ -86,6 +89,7 @@ The signed-in user's own profile: the same shape as the `POST` response, plus `r
   "instagram_handle": "nailsbyjas",
   "verification_status": "pending",
   "is_accepting_bookings": true,
+  "campus_area": "north_campus",
   "created_at": "2026-11-05T18:20:00.000Z",
   "rating_avg": 4.3,
   "review_count": 3
@@ -124,6 +128,7 @@ Response `200`:
   "instagram_handle": "nailsbyjas",
   "verification_status": "pending",
   "is_accepting_bookings": true,
+  "campus_area": "north_campus",
   "created_at": "2026-11-05T18:20:00.000Z",
   "rating_avg": 4.3,
   "review_count": 3,
@@ -146,9 +151,23 @@ Errors: `400` `:id` isn't a positive whole number, `404` `{ "error": "Provider n
 
 ### GET /api/providers
 
-Providers for the browse page, newest first. Same public fields as above, without `services`.
+The browse feed. Lists every visible provider (not `rejected`) who has at least one active service, with a summary of their services. Same public fields as `GET /api/providers/:id`, without `services`, plus `categories`, `min_price` and `service_count`.
 
-Query parameters: `limit` (1–50, default 20) and `offset` (default 0). For page 2 of 20, use `?limit=20&offset=20`.
+Query parameters (all optional):
+
+| Parameter | Rules |
+|---|---|
+| `q` | Search text, 2–50 characters after trimming. Case-insensitive. `%` and `_` are matched as plain characters. |
+| `max_price` | Number more than 0. Only services priced at or below it count. |
+| `area` | One of `north_campus`, `south_campus`, `downtown`, `off_campus`. |
+| `limit` | 1–50, default 20. |
+| `offset` | Default 0. |
+
+**Which providers are listed.** Call a provider's active services, limited to `price <= max_price` when `max_price` is given, their *matching services*. A provider is listed only if they have at least one matching service, and, when `q` is given, `q` appears in their `business_name` or `full_name`, or in the `title` or `category` of one of their matching services. When `area` is given, only providers with that `campus_area` are listed (providers with no area are left out).
+
+**Order.** A daily shuffle: providers are sorted by `md5(id || today's date)`, then `id`, where today's date is the date in `America/New_York` (`YYYY-MM-DD`). The order changes each day, and stays the same all day, so paging with `limit` and `offset` never repeats or skips a provider. Searches and filters use the same order. The order changes at midnight New York time, so someone paging across midnight may see a provider twice.
+
+Example: `GET /api/providers?q=braids&max_price=60&area=off_campus&limit=12&offset=0`
 
 Response `200`:
 
@@ -164,9 +183,13 @@ Response `200`:
       "instagram_handle": "nailsbyjas",
       "verification_status": "pending",
       "is_accepting_bookings": true,
+      "campus_area": "north_campus",
       "created_at": "2026-11-05T18:20:00.000Z",
       "rating_avg": null,
-      "review_count": 0
+      "review_count": 0,
+      "categories": ["nails", "other"],
+      "min_price": "25.00",
+      "service_count": 3
     }
   ],
   "limit": 20,
@@ -174,7 +197,15 @@ Response `200`:
 }
 ```
 
-Errors: `400` invalid `limit` or `offset`.
+| Field | Meaning |
+|---|---|
+| `categories` | Distinct categories of all the provider's active services, sorted A–Z. Not limited by `max_price`. |
+| `min_price` | Lowest price among the matching services, as a string like `"25.00"` (same as other prices). |
+| `service_count` | Number of matching services. |
+
+There's no total count. If a page comes back with fewer than `limit` providers, it's the last page.
+
+Errors: `400` invalid `q`, `max_price`, `area`, `limit` or `offset` (for example, `q` shorter than 2 characters).
 
 ### Ratings
 

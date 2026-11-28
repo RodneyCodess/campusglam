@@ -11,7 +11,8 @@
     "format": "prettier --write .",
     "migrate": "knex migrate:latest",
     "migrate:rollback": "knex migrate:rollback",
-    "migrate:make": "knex migrate:make"
+    "migrate:make": "knex migrate:make",
+    "seed:dev": "tsx scripts/seed-dev.ts"
   },
   "dependencies": {
     "@clerk/express": "^2.1.87",
