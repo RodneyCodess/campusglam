@@ -247,6 +247,29 @@ Rules:
 
 ---
 
+## Building and running the server in production
+
+Run these from the `server/` folder.
+
+```bash
+npm ci              # install everything, including devDependencies (TypeScript, ts-node)
+npm run build       # compile src/ to dist/ (dist/index.js is the app)
+npm run migrate     # apply new migrations to the database in DATABASE_URL
+npm start           # run the compiled app: node dist/index.js
+```
+
+What each part needs:
+
+- **`npm run build`** needs TypeScript, a devDependency. Only `src/` is compiled. `scripts/`, `migrations/` and `knexfile.ts` are not part of the app build.
+- **`npm start`** needs only the regular `dependencies`. It reads `PORT`, `DATABASE_URL`, `CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY` from the environment. Set them on the host instead of using a `.env` file.
+- **`npm run migrate`** runs the TypeScript migrations directly. The knex CLI loads them with `ts-node`, a devDependency, so run it somewhere devDependencies are installed: your machine, or the host's build or pre-deploy step. Point it at production by setting `DATABASE_URL` for that one command, e.g. `DATABASE_URL=postgres://... npm run migrate`. Check first with `npx knex migrate:list`, which shows applied and pending migrations without changing anything.
+- If the host removes devDependencies before migrations run, move `ts-node` from `devDependencies` to `dependencies`.
+- Don't run `npm run seed:dev` against production. It refuses when `NODE_ENV=production`.
+
+Run migrations **before** starting the new version of the app, so the new code never runs against old tables.
+
+---
+
 ## Pull requests
 
 ### Description template (if you want)
