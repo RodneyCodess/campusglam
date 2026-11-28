@@ -28,18 +28,19 @@ Other errors look like `{ "error": "Provider not found." }`.
 
 A provider profile is what makes a user a provider ("Become a provider"). Each user can have at most one.
 
-**Fields a provider can set** (any other field, including `id`, `user_id` and `verification_status`, is rejected with `400`):
+**Fields a provider can set** (any other field, including `id`, `user_id`, `verification_status` and `photo_url`, is rejected with `400`):
 
 | Field | Type | Rules |
 |---|---|---|
 | `bio` | string | Required when creating. 1â€“500 characters. |
 | `business_name` | string or null | Optional. Up to 80 characters. `""` or `null` clears it. |
 | `instagram_handle` | string or null | Optional. Letters, numbers, `.` and `_`, up to 30. A leading `@` is removed. |
-| `photo_url` | string or null | Optional. Must be an `https://` link. |
 | `is_accepting_bookings` | boolean | Optional. Defaults to `true`. |
 | `campus_area` | string or null | Optional. Where the provider works: `north_campus` or `south_campus`. `null` clears it. Used by the browse page's location filter. |
 
 `verification_status` starts as `pending` and is only changed by the team. Public endpoints show `pending` and `verified` providers and hide `rejected` ones.
+
+`photo_url` is the full address of the profile photo, ready for `<img src>`, or `null` when there's none. It can only be changed through the [profile photo endpoints](#profile-photo-provider-only).
 
 ### POST /api/providers
 
@@ -140,13 +141,22 @@ Response `200`:
       "description": null,
       "price": "25.00",
       "duration_min": 60,
-      "audience": "all"
+      "audience": "all",
+      "images": [
+        {
+          "id": 31,
+          "url": "https://campusglam-photos.s3.us-east-1.amazonaws.com/services/3/0b6e1c2a-5d4f-4e8b-9a37-2f1c8d9e4a10.jpg",
+          "display_order": 0
+        }
+      ]
     }
   ]
 }
 ```
 
 `price` is a string (e.g. `"25.00"`) because Postgres sends decimals as text to avoid rounding errors. Use `Number(price)` to do math with it.
+
+`images` are the service's photos, cover first (see [Service photos](#service-photos-provider-only)).
 
 Errors: `400` `:id` isn't a positive whole number, `404` `{ "error": "Provider not found." }` (also for rejected providers).
 
@@ -235,10 +245,10 @@ A service is something a provider offers, like "Gel manicure". Endpoints marked 
 | Field | Type | Rules |
 |---|---|---|
 | `category` | string | Required when creating. One of: `braids`, `makeup`, `nails`, `lashes`, `haircut`, `skincare`, `hair`, `locs`, `other`. |
-| `title` | string | Required when creating. 1–80 characters. |
+| `title` | string | Required when creating. 1ï¿½80 characters. |
 | `description` | string or null | Optional. Up to 1000 characters. `""` or `null` clears it. |
 | `price` | number | Required when creating. More than 0, up to 1000, at most 2 decimal places (e.g. `25` or `19.99`). |
-| `duration_min` | integer | Required when creating. Whole minutes, 5–480. |
+| `duration_min` | integer | Required when creating. Whole minutes, 5ï¿½480. |
 | `audience` | string | Optional. Who the service is for: `mens`, `womens` or `all`. Defaults to `all` when creating. Meant for `haircut` services (the browse page's Men's and Women's haircut filters use it), but any service may set it. |
 | `is_active` | boolean | `PATCH` only. `false` hides the service; `true` brings it back. |
 
@@ -283,7 +293,7 @@ Errors: `400` invalid body.
 
 All of the caller's services, including inactive (deleted) ones, newest first.
 
-Response `200`: an array of services (same shape as the `POST` response).
+Response `200`: an array of services (same shape as the `POST` response), each with its `images` (cover first, `[]` if none; see [Service photos](#service-photos-provider-only)).
 
 ```json
 [
@@ -297,7 +307,8 @@ Response `200`: an array of services (same shape as the `POST` response).
     "duration_min": 60,
     "audience": "all",
     "is_active": false,
-    "created_at": "2026-11-05T19:00:00.000Z"
+    "created_at": "2026-11-05T19:00:00.000Z",
+    "images": []
   }
 ]
 ```
@@ -334,7 +345,7 @@ Query parameters (all optional):
 |---|---|
 | `category` | One of the categories above. |
 | `max_price` | Number more than 0. Returns services priced at or below it. |
-| `limit` | 1–50, default 20. |
+| `limit` | 1ï¿½50, default 20. |
 | `offset` | Default 0. |
 
 Example: `GET /api/services?category=nails&max_price=40&limit=20`
@@ -357,7 +368,14 @@ Response `200`:
         "id": 7,
         "full_name": "Jasmine Lee",
         "business_name": "Nails by Jasmine"
-      }
+      },
+      "images": [
+        {
+          "id": 31,
+          "url": "https://campusglam-photos.s3.us-east-1.amazonaws.com/services/3/0b6e1c2a-5d4f-4e8b-9a37-2f1c8d9e4a10.jpg",
+          "display_order": 0
+        }
+      ]
     }
   ],
   "limit": 20,
@@ -367,7 +385,179 @@ Response `200`:
 
 `provider.id` is the provider profile id, so it can be used with `GET /api/providers/:id`.
 
+`images` are the service's photos, cover first, `[]` if none (see [Service photos](#service-photos-provider-only)). The `POST`, `PATCH` and `DELETE` service responses don't include `images`.
+
 Errors: `400` invalid `category`, `max_price`, `limit` or `offset`.
+
+---
+
+## Photo uploads
+
+Service photos and profile photos are uploaded **straight from the browser to storage** (Amazon S3 in production, SeaweedFS locally), not through our server. Our server only hands out a short-lived, signed upload form and checks the result afterwards. This keeps big files off the API server.
+
+Rules for every photo: **JPEG, PNG or WebP, at most 5 MB.** Photos are public: anyone with a photo's URL can open it (URLs contain a random id, so they can't be guessed).
+
+### The flow (3 steps)
+
+1. **Ask for an upload form:** `POST .../upload` with the file's type and size. You get back `upload.url`, `upload.fields` and a `key`. The form stops working at `expires_at`, 5 minutes later.
+2. **Send the file to storage:** a `multipart/form-data` `POST` to `upload.url` containing **every field in `upload.fields`, unchanged, then the file last, named `file`**. Use plain `fetch`, not `useApi()`: storage must not get our `Authorization` header or a JSON body. Storage answers `204` on success. It rejects (`400`/`403`) a file over 5 MB, a different `Content-Type`, or an expired form.
+3. **Confirm:** `POST` the `key` back to our server. It checks the file really is in storage, is at most 5 MB, and really is a JPEG/PNG/WebP (by its first bytes, not just its name), then saves it.
+
+```ts
+// Inside a component: const api = useApi();
+const photo = await preparePhoto(file); // see "Location privacy" below
+
+// 1. Ask for an upload form.
+const { upload, key } = await api<PhotoUpload>(
+  `/api/services/${serviceId}/images/upload`,
+  { method: "POST", body: { content_type: photo.type, size: photo.size } },
+);
+
+// 2. Send the file straight to storage. Fields first, file last.
+const form = new FormData();
+for (const [name, value] of Object.entries(upload.fields)) {
+  form.append(name, value);
+}
+form.append("file", photo);
+const stored = await fetch(upload.url, { method: "POST", body: form });
+if (!stored.ok) throw new Error("Upload failed. Try a smaller JPEG, PNG or WebP.");
+
+// 3. Confirm, which saves the photo.
+const image = await api<ServiceImage>(`/api/services/${serviceId}/images`, {
+  method: "POST",
+  body: { key },
+});
+```
+
+The upload response looks like this (same shape for both kinds of photo):
+
+```json
+{
+  "upload": {
+    "url": "https://campusglam-photos.s3.us-east-1.amazonaws.com/",
+    "fields": {
+      "Content-Type": "image/jpeg",
+      "Cache-Control": "public, max-age=31536000, immutable",
+      "bucket": "campusglam-photos",
+      "X-Amz-Algorithm": "AWS4-HMAC-SHA256",
+      "X-Amz-Credential": "...",
+      "X-Amz-Date": "20261128T050712Z",
+      "key": "services/3/0b6e1c2a-5d4f-4e8b-9a37-2f1c8d9e4a10.jpg",
+      "Policy": "...",
+      "X-Amz-Signature": "..."
+    }
+  },
+  "key": "services/3/0b6e1c2a-5d4f-4e8b-9a37-2f1c8d9e4a10.jpg",
+  "expires_at": "2026-11-28T05:12:12.000Z"
+}
+```
+
+Treat `upload.fields` as opaque: send them all, don't add or change any.
+
+**Upload request body** (both kinds of photo), checked before any upload starts:
+
+| Field | Rules |
+|---|---|
+| `content_type` | `image/jpeg`, `image/png` or `image/webp`. |
+| `size` | The file's size in bytes (`file.size`), 1 to 5242880 (5 MB). |
+
+### Location privacy: strip metadata before uploading
+
+Phone photos usually carry **EXIF metadata, often including the GPS location where the photo was taken**. These files are public and skip our server, so **the client must remove metadata before uploading.** Re-drawing the image on a canvas and exporting it does that: the new file contains only pixels. Resizing at the same time keeps uploads small and fast.
+
+```ts
+// Returns a new JPEG with no metadata, at most `maxWidth` pixels wide.
+async function preparePhoto(file: File, maxWidth = 1600): Promise<Blob> {
+  // "from-image" applies the EXIF rotation before it's thrown away, so
+  // portrait phone photos don't end up sideways.
+  const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
+  const scale = Math.min(1, maxWidth / bitmap.width);
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(bitmap.width * scale);
+  canvas.height = Math.round(bitmap.height * scale);
+  canvas.getContext("2d")!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  bitmap.close();
+  return new Promise((resolve, reject) =>
+    canvas.toBlob(
+      (blob) => (blob ? resolve(blob) : reject(new Error("Couldn't read that image."))),
+      "image/jpeg",
+      0.85,
+    ),
+  );
+}
+```
+
+Use the returned blob's `type` and `size` in step 1, and upload the blob, never the original file. Exporting as JPEG also turns other formats the browser can open (like iPhone HEIC in Safari) into an allowed type. Use 1600 px for service photos and something like 800 px for profile photos.
+
+### Service photos (provider only)
+
+Each service can have up to **6** photos. They're listed in `images` on `GET /api/services`, `GET /api/services/mine` and `GET /api/providers/:id`, in order. The first one is the cover. A new photo goes last.
+
+| Field | Meaning |
+|---|---|
+| `id` | The photo's id, for deleting it. |
+| `url` | Full public address, ready for `<img src>`. |
+| `display_order` | Its position. Sort is already done for you; numbers can have gaps after deletes. |
+
+All three endpoints answer `404` `{ "error": "Service not found." }` if the service doesn't exist **or isn't yours** (same as `PATCH /api/services/:id`).
+
+#### POST /api/services/:id/images/upload
+
+Step 1. Body: `{ "content_type": "image/jpeg", "size": 734003 }`. Response `200`: the upload response above, with a key under `services/<id>/`.
+
+Errors: `400` invalid type or size, `404`, `409` `{ "error": "A service can have at most 6 photos. Delete one first." }`.
+
+#### POST /api/services/:id/images
+
+Step 3. Body: `{ "key": "services/3/0b6e1c2a-5d4f-4e8b-9a37-2f1c8d9e4a10.jpg" }`.
+
+Response `201`:
+
+```json
+{
+  "id": 31,
+  "url": "https://campusglam-photos.s3.us-east-1.amazonaws.com/services/3/0b6e1c2a-5d4f-4e8b-9a37-2f1c8d9e4a10.jpg",
+  "display_order": 0
+}
+```
+
+Errors:
+
+- `400` `{ "error": "That key wasn't issued for this service's photos." }`: the key isn't one the upload endpoint made for this service.
+- `400` `{ "error": "We couldn't find that upload. Upload the file first, then confirm it." }`: nothing was uploaded under that key (for example, storage rejected it).
+- `400` `{ "error": "Photo must be a JPEG, PNG or WebP image." }` or `{ "error": "Photo must be 5 MB or smaller." }`: the stored file failed the checks. It's deleted.
+- `404`.
+- `409` `{ "error": "This photo is already saved." }`, or the 6-photo limit (checked again here, so two uploads at once can't both become photo 7).
+
+#### DELETE /api/services/:id/images/:imageId
+
+Deletes the photo and its file. Response `204` (no body). Errors: `400` invalid ids, `404` service not found, `404` `{ "error": "Image not found." }` (no such photo on that service).
+
+### Profile photo (provider only)
+
+A provider has at most one profile photo, shown as `photo_url` on their profile. These endpoints use the signed-in user's own profile. Without one, they answer `403` (like other provider-only endpoints).
+
+#### POST /api/providers/me/photo/upload
+
+Step 1. Body: `{ "content_type": "image/jpeg", "size": 182044 }`. Response `200`: the upload response above, with a key under `providers/<profile id>/`.
+
+Errors: `400` invalid type or size.
+
+#### POST /api/providers/me/photo
+
+Step 3. Body: `{ "key": "providers/7/5c1d...e2.jpg" }`. Makes it the profile photo. If there was an old photo, its file is deleted.
+
+Response `200`: the full updated profile (same shape as `PATCH /api/providers/me`), with the new `photo_url`.
+
+Errors: `400` `{ "error": "That key wasn't issued for your profile photo." }`, or the same upload/type/size errors as service photos.
+
+#### DELETE /api/providers/me/photo
+
+Removes the profile photo and its file (`photo_url` becomes `null`). Fine to call when there's no photo. Response `200`: the full updated profile.
+
+### When photo storage isn't configured
+
+In local development, the six photo endpoints above answer `503` `{ "error": "Photo uploads aren't set up on this server. ..." }` until the `STORAGE_*` variables are set (see CONTRIBUTING.md). In production the server won't start without them.
 
 ---
 
@@ -380,7 +570,7 @@ Errors: `400` invalid `category`, `max_price`, `limit` or `offset`.
 
 The server never uses its own time zone for this math.
 
-`day_of_week`: `0` = Sunday, `1` = Monday, … `6` = Saturday.
+`day_of_week`: `0` = Sunday, `1` = Monday, ï¿½ `6` = Saturday.
 
 ### PUT /api/availability/mine (provider only)
 
@@ -391,7 +581,7 @@ Rules for each block:
 - `end_time` follows the same format, or `"24:00"` for midnight.
 - Start must be before end.
 
-Blocks on the same day may touch (`10:00–12:00` and `12:00–14:00`) but not overlap. At most 10 blocks per day and 70 in total.
+Blocks on the same day may touch (`10:00ï¿½12:00` and `12:00ï¿½14:00`) but not overlap. At most 10 blocks per day and 70 in total.
 
 Request:
 
@@ -443,8 +633,8 @@ Bookable start times for one service on one New York date.
   - Slots that overlap a `requested` or `confirmed` appointment.
   - Slots starting less than 2 hours from now.
 - **Daylight saving days:**
-  - On the spring-forward day, the missing 2:00–2:59 AM times are skipped.
-  - On the fall-back day, 1:00–1:59 AM is offered once, as the first (EDT) occurrence.
+  - On the spring-forward day, the missing 2:00ï¿½2:59 AM times are skipped.
+  - On the fall-back day, 1:00ï¿½1:59 AM is offered once, as the first (EDT) occurrence.
 
 Example: `GET /api/providers/7/slots?service_id=3&date=2026-11-16`
 
@@ -695,7 +885,7 @@ Errors:
 
 A provider's reviews, newest first, with their rating summary. Same visibility as `GET /api/providers/:id`: rejected providers return `404`. Reviewers are shown as first name + last initial, never with ids or emails.
 
-Query parameters: `limit` (1–50, default 20) and `offset` (default 0).
+Query parameters: `limit` (1ï¿½50, default 20) and `offset` (default 0).
 
 Response `200`:
 

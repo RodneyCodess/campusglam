@@ -19,7 +19,8 @@ const campusArea = z.enum(CAMPUS_AREAS, {
 });
 
 // The only fields a provider can set. strictObject rejects anything else
-// (id, user_id, verification_status, ...) with a 400.
+// (id, user_id, verification_status, ...) with a 400. photo_url isn't here
+// either: it only changes through the /api/providers/me/photo endpoints.
 const editableFields = {
   bio: z
     .string({
@@ -39,11 +40,6 @@ const editableFields = {
       "Instagram handle can only use letters, numbers, . and _ (max 30)",
     )
     .transform((value) => (value === "" ? null : value))
-    .nullable()
-    .optional(),
-  photo_url: z
-    .url({ protocol: /^https$/, error: "Photo URL must be an https:// link" })
-    .max(2048, "Photo URL is too long")
     .nullable()
     .optional(),
   is_accepting_bookings: z

@@ -4,8 +4,10 @@ import type {
   ListProvidersQuery,
   UpdateProviderInput,
 } from "../validation/providers";
+import { photoUrl } from "../lib/storage";
 import { db } from "./knex";
 import { providerRatingsSubquery, toRatingAvg } from "./reviews";
+import { type PublicServiceImage, withImages } from "./serviceImages";
 import type { User } from "./users";
 
 export interface ProviderProfile {
@@ -61,6 +63,7 @@ export interface PublicService {
   price: string;
   duration_min: number;
   audience: "mens" | "womens" | "all";
+  images: PublicServiceImage[];
 }
 
 const PUBLIC_PROVIDER_COLUMNS = [
@@ -93,11 +96,17 @@ function withRatings(query: ReturnType<typeof db>) {
   );
 }
 
+// photo_url is stored as a storage key ("providers/7/abc.jpg"); responses
+// carry the full address. Old full https URLs pass through unchanged.
+function withPhotoUrl<T extends { photo_url: string | null }>(row: T): T {
+  return { ...row, photo_url: photoUrl(row.photo_url) };
+}
+
 // rating_avg comes back as text ("4.5"); turn it into a number.
-function toPublicProvider<T extends { rating_avg: string | number | null }>(
-  row: T,
-): T & { rating_avg: number | null } {
-  return { ...row, rating_avg: toRatingAvg(row.rating_avg) };
+function toPublicProvider<
+  T extends { rating_avg: string | number | null; photo_url: string | null },
+>(row: T): T & { rating_avg: number | null } {
+  return withPhotoUrl({ ...row, rating_avg: toRatingAvg(row.rating_avg) });
 }
 
 // Public endpoints show pending and verified providers, never rejected ones.
@@ -131,7 +140,7 @@ export function createProviderProfile(
       .where({ id: userId })
       .update({ is_provider: true });
 
-    return profile;
+    return withPhotoUrl(profile);
   });
 }
 
@@ -154,7 +163,31 @@ export async function updateProviderByUserId(
     .where({ user_id: userId })
     .update(fields)
     .returning("*");
-  return profile;
+  return profile ? withPhotoUrl(profile) : undefined;
+}
+
+// Sets (or, with null, clears) a provider's photo and returns the updated
+// profile plus the previous stored value, so the caller can delete the old
+// file once the database change is saved. FOR UPDATE makes two photo
+// changes at once take turns, so each one sees the true previous photo.
+export function replaceProviderPhoto(
+  providerId: number,
+  key: string | null,
+): Promise<{ profile: ProviderProfile; previous: string | null }> {
+  return db.transaction(async (trx) => {
+    const current = await trx<ProviderProfile>("provider_profiles")
+      .where({ id: providerId })
+      .forUpdate()
+      .first("photo_url");
+    const [profile] = await trx<ProviderProfile>("provider_profiles")
+      .where({ id: providerId })
+      .update({ photo_url: key })
+      .returning("*");
+    return {
+      profile: withPhotoUrl(profile),
+      previous: current?.photo_url ?? null,
+    };
+  });
 }
 
 export async function findPublicProviderById(
@@ -166,11 +199,12 @@ export async function findPublicProviderById(
   return row ? toPublicProvider(row) : undefined;
 }
 
-// Active services only; hidden ones (is_active = false) stay private.
-export function findActiveServicesByProviderId(
+// Active services only; hidden ones (is_active = false) stay private. Each
+// comes with its photos (one extra query for all of them).
+export async function findActiveServicesByProviderId(
   providerId: number,
 ): Promise<PublicService[]> {
-  return db("services")
+  const services = await db("services")
     .where({ provider_id: providerId, is_active: true })
     .orderBy("created_at", "asc")
     .select(
@@ -182,6 +216,7 @@ export function findActiveServicesByProviderId(
       "duration_min",
       "audience",
     );
+  return withImages(services);
 }
 
 // Which services count, as one SQL condition on "services" (is_active is

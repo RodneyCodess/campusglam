@@ -272,7 +272,7 @@ Run migrations **before** starting the new version of the app, so the new code n
 
 | Variable | Required? | What it's for | Example |
 |---|---|---|---|
-| `NODE_ENV` | Set it in production | `production` turns on the production checks: `CORS_ORIGINS` becomes required, and `seed:dev` refuses to run. | `production` |
+| `NODE_ENV` | Set it in production | `production` turns on the production checks: `CORS_ORIGINS`, `STORAGE_BUCKET` and `STORAGE_REGION` become required, and `seed:dev` refuses to run. | `production` |
 | `PORT` | No (default `4000`) | The port the server listens on. In App Runner, set it to the same port as the service's **Port** setting. | `8080` |
 | `DATABASE_URL` | Yes | Postgres connection string. Don't add `?sslmode=...` when `DATABASE_SSL=true`: the server refuses that, because it would override the certificate settings. | `postgres://campusglam:PASSWORD@campusglam.abc123.us-east-1.rds.amazonaws.com:5432/beauty_glam` |
 | `DATABASE_SSL` | For RDS | `true` encrypts the database connection and verifies the server's certificate. Leave it unset (or `false`) for local Docker Postgres. | `true` |
@@ -280,6 +280,11 @@ Run migrations **before** starting the new version of the app, so the new code n
 | `CLERK_PUBLISHABLE_KEY` | Yes | Clerk key used to check sign-ins. Use the **production** instance's key. | `pk_live_...` |
 | `CLERK_SECRET_KEY` | Yes | Clerk secret key. Treat it like a password: store it as a secret in App Runner, never in git. | `sk_live_...` |
 | `CORS_ORIGINS` | Yes in production | Comma-separated websites allowed to call the API from a browser: scheme + host (+ port), no path. Outside production it defaults to `http://localhost:5173`. | `https://campusglam.app,https://www.campusglam.app` |
+| `STORAGE_BUCKET` | Yes in production | The S3 bucket that holds service and profile photos. | `campusglam-photos` |
+| `STORAGE_REGION` | Yes in production | The bucket's AWS region. | `us-east-1` |
+| `STORAGE_ENDPOINT` | No (local only) | Address of S3-compatible local storage (SeaweedFS). **Leave unset on AWS.** | `http://localhost:8333` |
+| `STORAGE_PUBLIC_URL` | No | Where browsers load photos from. Defaults to the bucket's own address (`https://<bucket>.s3.<region>.amazonaws.com`). Set it to a CDN like CloudFront later; no data changes needed, because the database stores only keys. | `https://photos.campusglam.app` |
+| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | No (local only) | Keys for local storage. **Don't set them on App Runner:** the server uses the App Runner instance role instead (below). | (local values below) |
 
 **SSL for AWS RDS.** RDS certificates are signed by Amazon's own certificate authority, which Node doesn't trust by default. Download Amazon's bundle once into the repo (it only contains public certificates, so it's safe to commit):
 
@@ -291,6 +296,111 @@ curl -o server/certs/rds-global-bundle.pem https://truststore.pki.rds.amazonaws.
 Then set `DATABASE_SSL=true` and `DATABASE_SSL_CA_FILE=certs/rds-global-bundle.pem`. Don't switch certificate checking off instead (`rejectUnauthorized: false`). The connection would still be encrypted, but the app would accept *any* server claiming to be the database, including an attacker's.
 
 **App Runner settings.** Set the health check to **HTTP** with path **`/health`**. It needs no login and doesn't touch the database, so a slow database won't get the app restarted.
+
+### Photo storage on AWS (S3)
+
+Photos go straight from the browser to S3 using short-lived upload forms our server signs (see [Photo uploads in docs/api.md](docs/api.md#photo-uploads)). Set up the bucket once:
+
+**1. App Runner instance role (no access keys).** Create an IAM role that App Runner can use (trusted entity: `tasks.apprunner.amazonaws.com`) and choose it as the service's **instance role**. The AWS SDK picks up its temporary credentials automatically, so no keys are stored anywhere. Give it only this policy (replace `BUCKET`):
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "CampusGlamPhotos",
+      "Effect": "Allow",
+      "Action": ["s3:PutObject", "s3:GetObject", "s3:DeleteObject"],
+      "Resource": [
+        "arn:aws:s3:::BUCKET/services/*",
+        "arn:aws:s3:::BUCKET/providers/*"
+      ]
+    }
+  ]
+}
+```
+
+- `s3:PutObject`: a signed upload form runs with the permissions of whoever signed it (our server), so the role needs it even though the browser does the uploading.
+- `s3:GetObject`: the confirm step checks the uploaded file's size, type and first bytes.
+- `s3:DeleteObject`: deleting photos, replacing a profile photo, and removing files that fail the checks.
+- No `s3:ListBucket` on purpose. Without it, S3 answers `403` instead of `404` for a missing file; the server treats both as "upload not found."
+
+**2. Public read for photos only.** In the bucket's **Permissions**, edit "Block public access" and turn off only the two settings about **bucket policies** (keep the two about ACLs on). If the same settings are also on for the whole AWS account (**S3 → Block Public Access settings for this account**), those win, so check there too. Then add this bucket policy:
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "PublicReadPhotos",
+      "Effect": "Allow",
+      "Principal": "*",
+      "Action": "s3:GetObject",
+      "Resource": [
+        "arn:aws:s3:::BUCKET/services/*",
+        "arn:aws:s3:::BUCKET/providers/*"
+      ]
+    }
+  ]
+}
+```
+
+Anyone can view a photo if they have its URL (URLs contain a random id, so they can't be guessed or listed). Nobody can list the bucket or upload without a signed form. Photos are stored with `Cache-Control: public, max-age=31536000, immutable` (keys are never reused), so browsers cache them.
+
+**3. CORS, so browsers may upload.** In the bucket's **Permissions → CORS**, allow your site (the same origins as `CORS_ORIGINS`):
+
+```json
+[
+  {
+    "AllowedOrigins": ["https://campusglam.app", "https://www.campusglam.app"],
+    "AllowedMethods": ["POST", "GET"],
+    "AllowedHeaders": ["*"],
+    "MaxAgeSeconds": 3000
+  }
+]
+```
+
+**4. App Runner variables:** `STORAGE_BUCKET` and `STORAGE_REGION`. No access keys.
+
+Uploads that are never confirmed leave a small file behind (at most 5 MB each, and only through 5-minute forms). That's acceptable for now; a cleanup rule can come later.
+
+### Photo storage locally (SeaweedFS)
+
+Locally we use [SeaweedFS](https://github.com/seaweedfs/seaweedfs), an open-source server that speaks the same S3 API, in Docker like our Postgres container. Nobody needs AWS keys. (We don't use MinIO: it no longer publishes free Docker images.)
+
+**1. Start it** (once; it keeps its data in a Docker volume):
+
+```bash
+docker run -d --name campusglam-seaweedfs -p 8333:8333 \
+  -v campusglam-seaweedfs-data:/data \
+  chrislusf/seaweedfs:4.55 server -dir=/data -s3
+```
+
+In PowerShell, put it on one line (drop the `\`). In **Git Bash** on Windows, run `export MSYS_NO_PATHCONV=1` first, or Git Bash rewrites `/data` into a Windows path and the container stops.
+
+**2. Create the bucket and lock it down** (once). A fresh SeaweedFS lets anyone do anything until a user exists. These commands create the bucket, a local user, and anonymous **read-only** access (so `<img>` tags work), and work in bash and PowerShell alike:
+
+```bash
+echo "s3.bucket.create -name campusglam-dev" | docker exec -i campusglam-seaweedfs weed shell
+echo "s3.configure -user=campusglam-dev -access_key=campusglam-dev-key -secret_key=campusglam-dev-secret -actions=Read,Write,List,Tagging,Admin -apply" | docker exec -i campusglam-seaweedfs weed shell
+echo "s3.configure -user=anonymous -actions=Read:campusglam-dev -apply" | docker exec -i campusglam-seaweedfs weed shell
+```
+
+The key and secret above are made up and only work on your own local container. Pick your own if you like. Never put real AWS keys in `.env`.
+
+**3. Add to `server/.env`:**
+
+```
+STORAGE_BUCKET=campusglam-dev
+STORAGE_REGION=us-east-1
+STORAGE_ENDPOINT=http://localhost:8333
+AWS_ACCESS_KEY_ID=campusglam-dev-key
+AWS_SECRET_ACCESS_KEY=campusglam-dev-secret
+```
+
+Restart `npm run dev`. Photos are then served from `http://localhost:8333/campusglam-dev/...`. SeaweedFS already allows browser uploads from any origin, so no CORS setup is needed locally.
+
+**Later:** `docker start campusglam-seaweedfs` after a reboot, `docker stop campusglam-seaweedfs` to stop it. Without the `STORAGE_*` lines, the server still runs; only the photo endpoints answer `503`.
 
 ---
 
