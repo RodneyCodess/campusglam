@@ -37,3 +37,9 @@ createRoot(document.getElementById('root')!).render(
     </BrowserRouter>
   </StrictMode>,
 )
+
+// index.html paints html and body dark inline so the first frame is never
+// white. Drop that now so each page's own background (some still light)
+// applies. The dark spinner in #root covers the screen until React renders.
+document.documentElement.style.removeProperty('background')
+document.body.style.removeProperty('background')

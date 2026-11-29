@@ -45,3 +45,113 @@ export interface ListProvidersResponse {
   limit: number;
   offset: number;
 }
+
+// Who a service is for. Meant for haircuts; "all" for everything else.
+export type ServiceAudience = "mens" | "womens" | "all";
+
+// One photo of a service, cover first. See docs/api.md "Service photos".
+export interface ServiceImage {
+  id: number;
+  url: string;
+  display_order: number;
+}
+
+// One active service in GET /api/providers/:id.
+export interface ProviderService {
+  id: number;
+  category: string;
+  title: string;
+  description: string | null;
+  price: string; // e.g. "25.00"; use Number(price)
+  duration_min: number;
+  audience: ServiceAudience;
+  images: ServiceImage[];
+}
+
+// GET /api/providers/:id: the same public fields as the browse feed, plus
+// the provider's active services ([] if none).
+export interface ProviderProfile extends Omit<
+  ProviderListItem,
+  "categories" | "min_price" | "service_count"
+> {
+  services: ProviderService[];
+}
+
+// One review in GET /api/providers/:id/reviews, newest first.
+export interface Review {
+  id: number;
+  rating: number; // 1 to 5
+  comment: string | null;
+  created_at: string;
+  reviewer_name: string; // first name + last initial, e.g. "Maya J."
+}
+
+export interface ProviderReviewsResponse {
+  rating_avg: number | null; // null when there are no reviews
+  review_count: number;
+  reviews: Review[];
+  limit: number;
+  offset: number;
+}
+
+// GET /api/providers/me: the signed-in user's own profile (no services).
+export interface MyProviderProfile extends Omit<
+  ProviderProfile,
+  "full_name" | "services"
+> {
+  user_id: number;
+}
+
+// One bookable start time from GET /api/providers/:id/slots. All times are
+// New York time. Show `label`; send `start_at` back when booking.
+export interface Slot {
+  start_time: string; // "10:00"
+  label: string; // "10:00 AM"
+  start_at: string; // "2026-11-16T10:00:00-05:00"
+  end_at: string;
+}
+
+export interface SlotsResponse {
+  date: string; // "YYYY-MM-DD", a New York calendar day
+  time_zone: "America/New_York";
+  service_id: number;
+  duration_min: number;
+  slots: Slot[]; // [] when there are no hours that day or all are taken
+}
+
+export type LocationType = "provider_place" | "client_place" | "campus_spot";
+
+export type AppointmentStatus =
+  | "requested"
+  | "confirmed"
+  | "declined"
+  | "cancelled"
+  | "completed"
+  | "no_show";
+
+// POST /api/appointments body. The server sets price, status, provider_id
+// and end_at itself; sending any of them is a 400.
+export interface CreateAppointmentInput {
+  service_id: number;
+  start_at: string; // a slot's start_at, unchanged
+  location_type: LocationType;
+  location_details?: string; // up to 200 characters
+  client_notes?: string; // up to 500 characters
+}
+
+// An appointment as the server returns it (201 from POST /api/appointments).
+export interface Appointment {
+  id: number;
+  client_id: number;
+  provider_id: number;
+  service_id: number;
+  start_at: string;
+  end_at: string;
+  status: AppointmentStatus;
+  price: string;
+  location_type: LocationType;
+  location_details: string | null;
+  client_notes: string | null;
+  is_paid: boolean;
+  created_at: string;
+}

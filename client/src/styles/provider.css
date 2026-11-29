@@ -1,0 +1,472 @@
+/* Campus Glam provider profile (/providers/:id). Colors and fonts come from
+   theme.css. The dark page background and nav come from the shared rules at
+   the top of browse.css (they match .provider as well as .browse). */
+
+.provider {
+  color-scheme: dark;
+  max-width: 900px;
+  margin: 0 auto;
+  color: var(--ivory);
+  font-family: var(--font-body);
+  line-height: 1.5;
+}
+
+.provider-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Shared focus ring (same as Browse) */
+.provider a:focus-visible,
+.provider button:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+
+/* Back link */
+.provider-back {
+  display: inline-flex;
+  gap: 8px;
+  margin-bottom: 28px;
+  color: var(--stone);
+  font-size: 0.9375rem;
+  text-decoration: none;
+}
+
+.provider-back:hover {
+  color: var(--gold);
+}
+
+/* Header */
+.provider-header {
+  display: flex;
+  align-items: center;
+  gap: 28px;
+}
+
+.provider-avatar {
+  flex: none;
+  box-sizing: border-box;
+  width: 120px;
+  height: 120px;
+  border: 1px solid var(--gold);
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+/* Same look as the Browse card monogram */
+.provider-monogram {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-display);
+  font-size: 2.75rem;
+  font-weight: 500;
+  color: var(--gold);
+}
+
+.provider-header-text {
+  min-width: 0;
+}
+
+.provider-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+
+.provider-name {
+  margin: 0;
+  font-family: var(--font-display);
+  font-weight: 500;
+  font-size: 2.75rem;
+  line-height: 1.1;
+  color: var(--ivory);
+  overflow-wrap: anywhere;
+}
+
+/* Same as the Browse card badge */
+.provider-badge {
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--gold);
+  color: var(--ink);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.provider-full-name {
+  margin: 4px 0 0;
+  font-size: 1.0625rem;
+  color: var(--ivory);
+}
+
+.provider-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 0;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  color: var(--stone);
+}
+
+/* "North Campus · 4.3 · 3 reviews · @handle" */
+.provider-facts li + li::before {
+  content: "·";
+  margin: 0 10px;
+  color: var(--line);
+}
+
+.provider-instagram {
+  color: var(--gold);
+  text-decoration: none;
+}
+
+.provider-instagram:hover {
+  color: var(--champagne);
+  text-decoration: underline;
+}
+
+/* Not accepting bookings */
+.provider-notice {
+  margin: 28px 0 0;
+  padding: 14px 18px;
+  border: 1px solid var(--gold-pressed);
+  border-radius: 10px;
+  color: var(--champagne);
+  font-weight: 500;
+}
+
+.provider-bio {
+  margin: 28px 0 0;
+  max-width: 68ch;
+  font-size: 1.0625rem;
+  color: var(--ivory);
+  white-space: pre-line;
+}
+
+/* Sections */
+.provider-section {
+  margin-top: 48px;
+  padding-top: 32px;
+  border-top: 1px solid var(--line);
+}
+
+.provider-section-title {
+  margin: 0 0 20px;
+  font-family: var(--font-display);
+  font-weight: 500;
+  font-size: 2rem;
+  line-height: 1.1;
+  color: var(--ivory);
+}
+
+.provider-empty,
+.provider-loading {
+  margin: 0;
+  color: var(--stone);
+}
+
+.provider-loading {
+  color: var(--gold);
+}
+
+/* Services */
+.provider-services {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.provider-service {
+  display: grid;
+  /* Right column is held for the Book button (next step). */
+  grid-template-columns: minmax(0, 1fr) 140px;
+  gap: 24px;
+  padding: 22px 24px;
+}
+
+.provider-service + .provider-service {
+  border-top: 1px solid var(--line);
+}
+
+.provider-service-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.provider-service-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-weight: 500;
+  font-size: 1.5rem;
+  line-height: 1.2;
+  color: var(--ivory);
+  overflow-wrap: anywhere;
+}
+
+.provider-service-price {
+  flex: none;
+  margin: 0;
+  font-weight: 600;
+  font-size: 1.125rem;
+  color: var(--gold);
+}
+
+.provider-service-meta {
+  margin: 4px 0 0;
+  font-size: 0.875rem;
+  letter-spacing: 0.04em;
+  color: var(--stone);
+}
+
+.provider-service-description {
+  margin: 10px 0 0;
+  color: var(--ivory);
+  white-space: pre-line;
+}
+
+.provider-thumbs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.provider-thumb {
+  display: block;
+  width: 72px;
+  height: 72px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  object-fit: cover;
+}
+
+/* Book column: a gold button, or a short note when booking is off */
+.provider-service-action {
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-end;
+}
+
+.provider-book {
+  width: 100%;
+}
+
+.provider-service-closed {
+  margin: 0;
+  font-size: 0.875rem;
+  text-align: right;
+  color: var(--stone);
+}
+
+.provider-own-note {
+  margin: 0 0 16px;
+  color: var(--gold);
+}
+
+/* Reviews */
+.provider-rating-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  margin: 0 0 20px;
+}
+
+.provider-rating-number {
+  font-family: var(--font-display);
+  font-weight: 500;
+  font-size: 2rem;
+  line-height: 1;
+  color: var(--ivory);
+}
+
+.provider-rating-count {
+  color: var(--stone);
+}
+
+.provider-stars {
+  color: var(--gold);
+  letter-spacing: 0.1em;
+  white-space: nowrap;
+}
+
+.provider-stars-empty {
+  color: var(--line);
+}
+
+.provider-reviews {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.provider-review {
+  padding: 18px 0;
+  border-top: 1px solid var(--line);
+}
+
+.provider-review-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+}
+
+.provider-review-name {
+  font-weight: 500;
+  color: var(--ivory);
+}
+
+.provider-review-date {
+  margin-left: auto;
+  font-size: 0.875rem;
+  color: var(--stone);
+}
+
+.provider-review-comment {
+  margin: 8px 0 0;
+  color: var(--ivory);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+/* Messages and buttons */
+.provider-message {
+  padding: 48px 24px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  text-align: center;
+  color: var(--stone);
+}
+
+.provider-message p,
+.provider-inline-error p {
+  margin: 0 0 16px;
+}
+
+.provider-inline-error {
+  color: var(--stone);
+}
+
+/* Same as the Browse button */
+.provider-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-height: 44px;
+  padding: 0 24px;
+  border: 1px solid var(--gold);
+  border-radius: 10px;
+  background: var(--gold);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.provider-button:hover:not(:disabled) {
+  border-color: var(--gold-pressed);
+  background: var(--gold-pressed);
+}
+
+.provider-button--outline {
+  background: transparent;
+  color: var(--gold);
+}
+
+.provider-button--outline:hover:not(:disabled) {
+  border-color: var(--champagne);
+  background: transparent;
+  color: var(--champagne);
+}
+
+.provider-button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.provider-load-more {
+  display: flex;
+  justify-content: center;
+  margin-top: 24px;
+}
+
+.provider-load-error {
+  margin: 16px 0 0;
+  text-align: center;
+  color: var(--error);
+}
+
+/* Phones */
+@media (max-width: 599px) {
+  .provider-header {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 18px;
+  }
+
+  .provider-avatar {
+    width: 96px;
+    height: 96px;
+  }
+
+  .provider-monogram {
+    font-size: 2.25rem;
+  }
+
+  .provider-name {
+    font-size: 2.125rem;
+  }
+
+  .provider-section {
+    margin-top: 36px;
+    padding-top: 24px;
+  }
+
+  .provider-service {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+    padding: 18px 16px;
+  }
+
+  /* The Book button sits under the service details on phones. */
+  .provider-service-action {
+    justify-content: flex-start;
+    margin-top: 16px;
+  }
+
+  .provider-service-action:empty {
+    display: none;
+  }
+
+  .provider-service-closed {
+    text-align: left;
+  }
+
+  .provider-review-date {
+    margin-left: 0;
+    flex-basis: 100%;
+  }
+}

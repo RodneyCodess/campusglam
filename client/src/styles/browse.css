@@ -1,15 +1,16 @@
 /* Campus Glam browse feed (/browse). Colors and fonts come from theme.css. */
 
 /* index.css gives the signed-in app a light background and dark nav text.
-   On this page only: darken the background (as landing.css does), make the
-   nav readable on it, and widen the content area. Remove these overrides
+   On this page and the provider profile (.provider, see provider.css):
+   darken the background (as landing.css does) and make the nav readable on
+   it. Browse also widens the content area. Remove these overrides
    once AppLayout gets the dark theme everywhere. */
-html:has(.browse),
-body:has(.browse) {
+html:has(.browse, .provider),
+body:has(.browse, .provider) {
   background: var(--ink);
 }
 
-body:has(.browse) .app-layout {
+body:has(.browse, .provider) .app-layout {
   color: var(--ivory);
   font-family: var(--font-body);
 }
@@ -18,11 +19,11 @@ body:has(.browse) .page {
   max-width: 1200px;
 }
 
-body:has(.browse) .top-bar {
+body:has(.browse, .provider) .top-bar {
   border-bottom-color: var(--line);
 }
 
-body:has(.browse) .logo {
+body:has(.browse, .provider) .logo {
   font-family: var(--font-display);
   font-style: italic;
   font-size: 1.375rem;
@@ -30,21 +31,21 @@ body:has(.browse) .logo {
   color: var(--gold);
 }
 
-body:has(.browse) .nav-link {
+body:has(.browse, .provider) .nav-link {
   color: var(--stone);
 }
 
-body:has(.browse) .nav-link:hover,
-body:has(.browse) .nav-link.active {
+body:has(.browse, .provider) .nav-link:hover,
+body:has(.browse, .provider) .nav-link.active {
   color: var(--gold);
 }
 
-body:has(.browse) .user-menu {
+body:has(.browse, .provider) .user-menu {
   color: var(--stone);
 }
 
 /* Clerk's SignOutButton is a plain <button>. */
-body:has(.browse) .user-menu button {
+body:has(.browse, .provider) .user-menu button {
   padding: 6px 12px;
   border: 1px solid var(--line);
   border-radius: 8px;
@@ -54,11 +55,11 @@ body:has(.browse) .user-menu button {
   cursor: pointer;
 }
 
-body:has(.browse) .user-menu button:hover {
+body:has(.browse, .provider) .user-menu button:hover {
   border-color: var(--stone);
 }
 
-body:has(.browse) .bottom-tabs {
+body:has(.browse, .provider) .bottom-tabs {
   background: var(--ink);
   border-top-color: var(--line);
 }

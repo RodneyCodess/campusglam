@@ -755,7 +755,11 @@ function ProviderCard({ provider }: { provider: ProviderListItem }) {
     NEW_PROVIDER_DAYS * DAY_MS;
 
   return (
-    <Link to={`/providers/${provider.id}`} className="browse-card">
+    <Link
+      to={`/providers/${provider.id}`}
+      state={{ fromBrowse: true }}
+      className="browse-card"
+    >
       <div className="browse-card-media">
         {provider.photo_url ? (
           <img

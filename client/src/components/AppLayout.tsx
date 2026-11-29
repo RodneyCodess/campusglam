@@ -25,8 +25,8 @@ export default function AppLayout() {
   return (
     <div className="app-layout">
       <header className="top-bar">
-        <NavLink to="/browse" className="logo">
-          CampusGlam
+        <NavLink to="/" className="logo">
+          Campus Glam
         </NavLink>
         <nav className="top-links">{navLinks}</nav>
         <div className="user-menu">

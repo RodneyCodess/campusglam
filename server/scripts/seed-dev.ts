@@ -35,6 +35,18 @@ interface SeedService {
   is_active?: boolean;
 }
 
+// Weekly hours, New York wall-clock time. day_of_week: 0 = Sunday ... 6 = Saturday.
+interface SeedHours {
+  days: number[];
+  start_time: string; // "HH:MM"
+  end_time: string;
+}
+
+// Most seed providers work Monday to Saturday, 10 AM to 6 PM.
+const DEFAULT_HOURS: SeedHours[] = [
+  { days: [1, 2, 3, 4, 5, 6], start_time: "10:00", end_time: "18:00" },
+];
+
 interface SeedProvider {
   full_name: string;
   business_name: string;
@@ -46,6 +58,9 @@ interface SeedProvider {
   services: SeedService[];
   // Star ratings for completed appointments; one review each.
   reviews: number[];
+  // Weekly availability. Leave out for DEFAULT_HOURS; [] means no hours at
+  // all (no slots, for testing the empty state).
+  hours?: SeedHours[];
 }
 
 const PROVIDERS: SeedProvider[] = [
@@ -110,6 +125,11 @@ const PROVIDERS: SeedProvider[] = [
       },
     ],
     reviews: [4, 5],
+    // Afternoons and evenings midweek, plus Saturday mornings.
+    hours: [
+      { days: [2, 3, 4], start_time: "12:00", end_time: "20:00" },
+      { days: [6], start_time: "09:00", end_time: "13:00" },
+    ],
   },
   {
     full_name: "Aaliyah Brooks",
@@ -197,6 +217,8 @@ const PROVIDERS: SeedProvider[] = [
       },
     ],
     reviews: [],
+    // Weekday evenings only.
+    hours: [{ days: [1, 2, 3, 4, 5], start_time: "17:00", end_time: "21:00" }],
   },
   {
     full_name: "Tyler Nguyen",
@@ -278,6 +300,8 @@ const PROVIDERS: SeedProvider[] = [
       },
     ],
     reviews: [],
+    // No weekly hours: every date shows "No times available".
+    hours: [],
   },
   {
     // Rejected: must never appear in the feed.
@@ -400,6 +424,19 @@ async function seed() {
         )
         .returning(["id", "price", "duration_min"]);
 
+      const hours = provider.hours ?? DEFAULT_HOURS;
+      const availability = hours.flatMap((block) =>
+        block.days.map((day) => ({
+          provider_id: profile.id,
+          day_of_week: day,
+          start_time: block.start_time,
+          end_time: block.end_time,
+        })),
+      );
+      if (availability.length > 0) {
+        await trx("availability").insert(availability);
+      }
+
       // One completed appointment per review, a week apart, alternating
       // between the two students.
       for (const [reviewIndex, rating] of provider.reviews.entries()) {
@@ -435,7 +472,8 @@ async function seed() {
 
     console.log(
       `Added ${PROVIDERS.length} seed providers (1 rejected, hidden from the feed), ` +
-        `${STUDENTS.length} seed students and ${reviewsAdded} reviews.`,
+        `${STUDENTS.length} seed students and ${reviewsAdded} reviews. ` +
+        `Polished Studio has no weekly hours (for the "no times" state).`,
     );
   });
 }
