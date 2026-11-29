@@ -10,9 +10,10 @@
 #
 # Build (from server/):  docker build -t campusglam-server .
 
-# The same Node version we use locally (node -v). Debian "trixie" slim:
-# a small official image without extra tools.
-ARG NODE_IMAGE=node:24.14.0-trixie-slim
+# Node 24 LTS, pinned to an exact patch release; keep local `node -v` on
+# the same 24.x line ("engines" in package.json). Debian "trixie" slim: a
+# small official image without extra tools.
+ARG NODE_IMAGE=node:24.22.3-trixie-slim
 
 # ---------- Stage 1: build ----------
 # linux/amd64: what Fargate runs here, even if this is built on an ARM Mac.
