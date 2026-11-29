@@ -5,6 +5,7 @@ import { env } from "./env";
 import { clerkMiddleware } from "@clerk/express";
 import cors from "cors";
 import express from "express";
+import { db } from "./db/knex";
 import { appointmentsRouter } from "./routes/appointments";
 import { availabilityRouter } from "./routes/availability";
 import { healthRouter } from "./routes/health";
@@ -39,6 +40,35 @@ app.use(reviewsRouter);
 app.use(notFound);
 app.use(errorHandler);
 
-app.listen(env.port, () => {
+const server = app.listen(env.port, () => {
   console.log(`Server listening on http://localhost:${env.port}`);
 });
+
+// Clean shutdown. ECS (and `docker stop`) sends SIGTERM, waits (30 seconds
+// on ECS), then force-kills. Without a handler, Node running as a
+// container's main process would ignore SIGTERM and always get killed.
+// So: stop accepting new connections, let requests in progress finish,
+// close the database pool, then exit. Ctrl+C (SIGINT) does the same.
+const SHUTDOWN_TIMEOUT_MS = 10_000;
+
+function shutdown(signal: NodeJS.Signals) {
+  console.log(`${signal} received, shutting down...`);
+  // If something hangs (e.g. a very slow request), give up before ECS's
+  // own deadline. unref() so this timer alone doesn't keep Node running.
+  setTimeout(() => {
+    console.error("Shutdown took too long; exiting anyway.");
+    process.exit(1);
+  }, SHUTDOWN_TIMEOUT_MS).unref();
+
+  server.close(() => {
+    db.destroy()
+      .catch((err) => console.error("Couldn't close the database pool:", err))
+      .finally(() => {
+        console.log("Shutdown complete.");
+        process.exit(0);
+      });
+  });
+}
+
+process.once("SIGTERM", shutdown);
+process.once("SIGINT", shutdown);
