@@ -1,0 +1,126 @@
+/* Profile photo editor (components/ProfilePhoto.tsx). Colors and fonts come
+   from theme.css. The avatar matches the public profile's. */
+
+.pphoto {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  margin: 20px 0 28px;
+  padding: 18px 20px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.pphoto-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.pphoto-avatar {
+  flex: none;
+  box-sizing: border-box;
+  width: 88px;
+  height: 88px;
+  border: 1px solid var(--gold);
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.pphoto-monogram {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-display);
+  font-size: 2rem;
+  font-weight: 500;
+  color: var(--gold);
+}
+
+.pphoto-text {
+  min-width: 0;
+}
+
+.pphoto-title {
+  margin: 0;
+  font-weight: 600;
+  font-size: 1rem;
+}
+
+.pphoto-help {
+  margin: 2px 0 0;
+  font-size: 0.875rem;
+  color: var(--stone);
+}
+
+.pphoto-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin-top: 12px;
+}
+
+.pphoto-button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  padding: 0 18px;
+  border: 1px solid var(--gold);
+  border-radius: 10px;
+  color: var(--gold);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.pphoto-button:hover {
+  border-color: var(--champagne);
+  color: var(--champagne);
+}
+
+.pphoto-button:has(input:focus-visible) {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+
+.pphoto-button--busy {
+  opacity: 0.7;
+  cursor: default;
+}
+
+.pphoto-remove {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--error);
+  font-weight: 500;
+}
+
+.pphoto-remove:hover:not(:disabled) {
+  text-decoration: underline;
+}
+
+.pphoto-error {
+  margin: 10px 0 0;
+  font-size: 0.9375rem;
+  color: var(--error);
+}
+
+@media (max-width: 599px) {
+  .pphoto {
+    align-items: flex-start;
+    padding: 16px;
+  }
+
+  .pphoto-avatar {
+    width: 72px;
+    height: 72px;
+  }
+}

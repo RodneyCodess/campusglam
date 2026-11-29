@@ -3,6 +3,13 @@ import type { FormEvent, KeyboardEvent } from "react";
 import { Link, useSearchParams } from "react-router";
 import { listProviders } from "../api/providers";
 import { useApi } from "../hooks/useApi";
+import { categoryLabel } from "../lib/categories";
+import {
+  formatPrice,
+  initials,
+  isNewProvider,
+  ratingText,
+} from "../lib/format";
 import "../styles/browse.css";
 import {
   CAMPUS_AREAS,
@@ -17,8 +24,6 @@ const PRICE_DEBOUNCE_MS = 300;
 const PRICE_MAX_LENGTH = 8; // room for "1000.00"
 const SEARCH_MIN = 2;
 const SEARCH_MAX = 50;
-const NEW_PROVIDER_DAYS = 14;
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 // The Service filter's chips, in display order. Each one is a value of a
 // GET /api/providers list parameter: `haircut` (mens, womens) or `category`
@@ -55,20 +60,17 @@ function paramValues(
   ).map((option) => option.value);
 }
 
+// The category a selected Service chip stands for: both haircut chips
+// match "haircut", the others match their own category.
+function chipCategory(option: ServiceFilter): string {
+  return option.param === "haircut" ? "haircut" : option.value;
+}
+
+// Most category pills shown on a card; the rest go in a "+N" pill.
+const MAX_CARD_PILLS = 3;
+
 // The "4+ stars" chip.
 const MIN_RATING = 4;
-
-const CATEGORY_LABELS: Record<string, string> = {
-  braids: "Braids",
-  makeup: "Makeup",
-  nails: "Nails",
-  lashes: "Lashes",
-  haircut: "Haircut",
-  skincare: "Skincare",
-  hair: "Hair",
-  locs: "Locs",
-  other: "Other",
-};
 
 type PriceRange = { min: number | null; max: number | null };
 
@@ -158,6 +160,15 @@ export default function BrowsePage() {
   // Strings, so the request below only reruns when the selection changes.
   const categoryKey = paramValues(services, "category").join(",");
   const haircutKey = paramValues(services, "haircut").join(",");
+  // Categories of the selected Service chips. Cards show these pills first.
+  // Only affects which pills are shown, never what's searched or filtered.
+  const pillPriority = [
+    ...new Set(
+      SERVICE_FILTERS.filter((option) => services.includes(option.id)).map(
+        chipCategory,
+      ),
+    ),
+  ];
 
   // "Find a service" only narrows which chips are shown; it isn't sent.
   const [serviceFind, setServiceFind] = useState("");
@@ -714,7 +725,10 @@ export default function BrowsePage() {
               <ul className="browse-grid">
                 {providers.map((provider) => (
                   <li key={provider.id}>
-                    <ProviderCard provider={provider} />
+                    <ProviderCard
+                      provider={provider}
+                      pillPriority={pillPriority}
+                    />
                   </li>
                 ))}
               </ul>
@@ -748,14 +762,31 @@ export default function BrowsePage() {
   );
 }
 
-function ProviderCard({ provider }: { provider: ProviderListItem }) {
+function ProviderCard({
+  provider,
+  pillPriority,
+}: {
+  provider: ProviderListItem;
+  // Categories matching the selected filters; their pills go first.
+  pillPriority: readonly string[];
+}) {
   const name = provider.business_name || provider.full_name;
-  const isNew =
-    Date.now() - new Date(provider.created_at).getTime() <
-    NEW_PROVIDER_DAYS * DAY_MS;
+  const isNew = isNewProvider(provider.created_at);
+  // Matching categories first, then the server's order (stable sort).
+  const ordered = [...provider.categories].sort(
+    (a, b) =>
+      Number(pillPriority.includes(b)) - Number(pillPriority.includes(a)),
+  );
+  const shownPills = ordered.slice(0, MAX_CARD_PILLS);
+  const hiddenPills = ordered.slice(MAX_CARD_PILLS);
+  const hiddenText = `Also offers: ${hiddenPills.map(categoryLabel).join(", ")}`;
 
   return (
-    <Link to={`/providers/${provider.id}`} className="browse-card">
+    <Link
+      to={`/providers/${provider.id}`}
+      state={{ fromBrowse: true }}
+      className="browse-card"
+    >
       <div className="browse-card-media">
         {provider.photo_url ? (
           <img
@@ -781,15 +812,26 @@ function ProviderCard({ provider }: { provider: ProviderListItem }) {
             {CAMPUS_AREA_LABELS[provider.campus_area]}
           </p>
         )}
-        <p className="browse-card-rating">{ratingText(provider)}</p>
+        <p className="browse-card-rating">
+          {ratingText(provider.rating_avg, provider.review_count)}
+        </p>
 
         {provider.categories.length > 0 && (
           <ul className="browse-chips" aria-label="Services offered">
-            {provider.categories.slice(0, 3).map((category) => (
+            {shownPills.map((category) => (
               <li key={category} className="browse-chip">
-                {CATEGORY_LABELS[category] ?? category}
+                {categoryLabel(category)}
               </li>
             ))}
+            {hiddenPills.length > 0 && (
+              <li
+                className="browse-chip browse-chip--more"
+                aria-label={hiddenText}
+                title={hiddenText}
+              >
+                +{hiddenPills.length}
+              </li>
+            )}
           </ul>
         )}
 
@@ -799,29 +841,4 @@ function ProviderCard({ provider }: { provider: ProviderListItem }) {
       </div>
     </Link>
   );
-}
-
-// "Crown & Coil" -> "CC", "Fade Lab" -> "FL", "Jordan" -> "J"
-function initials(name: string): string {
-  return name
-    .split(/\s+/)
-    .filter((word) => /[A-Za-z0-9]/.test(word))
-    .slice(0, 2)
-    .map((word) => word.match(/[A-Za-z0-9]/)![0].toUpperCase())
-    .join("");
-}
-
-// "4.3 · 3 reviews", "5.0 · 1 review", or "No reviews yet" (never 0 stars).
-function ratingText({ rating_avg, review_count }: ProviderListItem): string {
-  if (rating_avg === null || review_count === 0) {
-    return "No reviews yet";
-  }
-  const noun = review_count === 1 ? "review" : "reviews";
-  return `${rating_avg.toFixed(1)} · ${review_count} ${noun}`;
-}
-
-// "25.00" -> "$25", "19.99" -> "$19.99"
-function formatPrice(price: string): string {
-  const amount = Number(price);
-  return Number.isInteger(amount) ? `$${amount}` : `$${amount.toFixed(2)}`;
 }

@@ -1,0 +1,107 @@
+/* Confirmation dialog (components/ConfirmDialog.tsx). Same frame as the
+   booking dialog. */
+
+.confirm-dialog {
+  color-scheme: dark;
+  box-sizing: border-box;
+  width: min(440px, calc(100vw - 32px));
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--gold);
+  border-radius: 12px;
+  background: var(--ink);
+  color: var(--ivory);
+  font-family: var(--font-body);
+  line-height: 1.5;
+}
+
+html:has(.confirm-dialog[open]) {
+  overflow: hidden;
+}
+
+.confirm-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.72);
+}
+
+.confirm-panel {
+  padding: 24px;
+}
+
+.confirm-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-weight: 500;
+  font-size: 1.75rem;
+  line-height: 1.15;
+  color: var(--ivory);
+}
+
+.confirm-body {
+  margin-top: 10px;
+  color: var(--stone);
+}
+
+.confirm-body p {
+  margin: 0 0 8px;
+}
+
+.confirm-body strong {
+  color: var(--ivory);
+  font-weight: 500;
+}
+
+.confirm-error {
+  margin: 12px 0 0;
+  color: var(--error);
+}
+
+.confirm-error:empty {
+  display: none;
+}
+
+.confirm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 12px;
+  margin-top: 24px;
+}
+
+.confirm-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 20px;
+  border: 1px solid var(--gold);
+  border-radius: 10px;
+  background: var(--gold);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.confirm-button:hover:not(:disabled) {
+  border-color: var(--gold-pressed);
+  background: var(--gold-pressed);
+}
+
+.confirm-button:disabled {
+  opacity: 0.7;
+}
+
+.confirm-button--outline {
+  background: transparent;
+  color: var(--gold);
+}
+
+.confirm-button--outline:hover:not(:disabled) {
+  border-color: var(--champagne);
+  background: transparent;
+  color: var(--champagne);
+}
+
+@media (max-width: 599px) {
+  .confirm-actions .confirm-button {
+    flex: 1;
+  }
+}
