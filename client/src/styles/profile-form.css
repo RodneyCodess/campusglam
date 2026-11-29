@@ -1,0 +1,156 @@
+/* Provider profile form (components/ProviderProfileForm.tsx). Colors and
+   fonts come from theme.css. */
+
+.pform {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  color: var(--ivory);
+  line-height: 1.5;
+}
+
+.pform-field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.pform-fieldset {
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+
+.pform-label {
+  margin: 0;
+  padding: 0;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--gold);
+}
+
+legend.pform-label {
+  margin-bottom: 8px;
+}
+
+.pform-label-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.pform-counter {
+  font-size: 0.8125rem;
+  color: var(--stone);
+}
+
+.pform-input {
+  width: 100%;
+  font-size: 1rem;
+}
+
+.pform-input[aria-invalid="true"] {
+  border-color: var(--error);
+}
+
+.pform-textarea {
+  min-height: 110px;
+}
+
+.pform-affix {
+  position: relative;
+}
+
+.pform-affix-text {
+  position: absolute;
+  top: 50%;
+  left: 12px;
+  transform: translateY(-50%);
+  color: var(--stone);
+  pointer-events: none;
+}
+
+.pform-input--prefixed {
+  padding-left: 28px;
+}
+
+.pform-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.pform-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.pform-option:hover {
+  border-color: var(--stone);
+}
+
+.pform-option:has(input:checked) {
+  border-color: var(--gold);
+  color: var(--gold);
+}
+
+.pform-option input {
+  margin: 0;
+}
+
+.pform-field-error,
+.pform-error {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--error);
+}
+
+.pform-error {
+  font-size: 0.9375rem;
+}
+
+.pform-error:empty {
+  display: none;
+}
+
+.pform-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.pform-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  padding: 0 28px;
+  border: 1px solid var(--gold);
+  border-radius: 10px;
+  background: var(--gold);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.pform-button:hover:not(:disabled) {
+  border-color: var(--gold-pressed);
+  background: var(--gold-pressed);
+}
+
+.pform-button:disabled {
+  opacity: 0.7;
+}
+
+@media (max-width: 599px) {
+  .pform-button {
+    flex: 1;
+  }
+}

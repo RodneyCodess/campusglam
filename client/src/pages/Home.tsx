@@ -1,144 +1,109 @@
 import { useAuth } from "@clerk/react-router";
-import { Link, Navigate } from "react-router";
+import { Link } from "react-router";
 import LoadingScreen from "../components/LoadingScreen";
 import "../styles/landing.css";
 
-const SERVICES = ["Cuts & Fades", "Braids & Locs", "Nails", "Lashes"];
-
 const STEPS = [
-  {
-    number: "01",
-    title: "Browse UB students",
-    text: "See who on campus offers hair, nails, lashes and more.",
-  },
-  {
-    number: "02",
-    title: "Pick a service and time",
-    text: "Choose what you need and a time that fits your day.",
-  },
-  {
-    number: "03",
-    title: "Pay and show up",
-    text: "Book and pay in the app, then show up.",
-  },
+  { number: "01", text: "Browse UB students" },
+  { number: "02", text: "Pick a time and book" },
+  { number: "03", text: "Show up and get styled" },
 ];
 
-// Signed-out landing page. Signed-in users go straight to /browse.
+// Landing page. Signed-out visitors get Log in / Sign up; signed-in users
+// (who reach it from the nav logo) get a Browse button instead.
 export default function Home() {
   const { isLoaded, isSignedIn } = useAuth();
 
+  // Wait for Clerk so the buttons don't flash from signed-out to signed-in.
   if (!isLoaded) {
     return <LoadingScreen />;
-  }
-
-  if (isSignedIn) {
-    return <Navigate to="/browse" replace />;
   }
 
   return (
     <div className="landing">
       <header className="landing-topbar">
-        <div className="landing-container">
+        <div className="landing-container landing-topbar-inner">
           <Link to="/" className="landing-wordmark">
             Campus Glam
           </Link>
-          <Link to="/sign-in" className="landing-toplink">
-            Log in
-          </Link>
+          <nav className="landing-topbar-actions" aria-label="Account">
+            {isSignedIn ? (
+              <Link to="/browse" className="landing-btn landing-btn--solid">
+                Browse
+              </Link>
+            ) : (
+              <>
+                <Link
+                  to="/sign-in"
+                  className="landing-btn landing-btn--outline"
+                >
+                  Log in
+                </Link>
+                <Link to="/sign-up" className="landing-btn landing-btn--solid">
+                  Sign up
+                </Link>
+              </>
+            )}
+          </nav>
         </div>
       </header>
 
       <main>
-        <section className="landing-section landing-hero">
-          <div className="landing-container">
-            <div>
-              <h1 className="landing-heading landing-hero-title">
-                <span>Welcome to</span>
-                <em>Campus Glam</em>
+        <section className="landing-logo">
+          <div className="landing-container landing-logo-wrap">
+            <div className="landing-logo-frame">
+              <h1 className="landing-logo-title">
+                <span>Campus</span>
+                <em>Glam</em>
               </h1>
-              <p className="landing-tagline">Book local. Book UB.</p>
-              <div className="landing-hero-actions">
-                <Link to="/sign-up" className="landing-btn landing-btn--primary">
-                  Sign up
-                </Link>
-                <Link to="/sign-in" className="landing-btn landing-btn--secondary">
-                  Log in
-                </Link>
-              </div>
-              <p className="landing-hero-note">
-                For UB students only. Sign up with your @buffalo.edu email.
+              <p className="landing-label landing-logo-tagline">
+                Support student-owned businesses
+              </p>
+            </div>
+          </div>
+        </section>
+
+        <section className="landing-split" aria-labelledby="landing-book-title">
+          <div className="landing-container landing-split-inner">
+            <div className="landing-split-book">
+              <h2 id="landing-book-title" className="landing-book-title">
+                <span>Book local.</span>
+                <em>Book UB.</em>
+              </h2>
+              <Link
+                to={isSignedIn ? "/browse" : "/sign-up"}
+                className="landing-btn landing-btn--solid landing-btn--large"
+              >
+                {isSignedIn ? "Browse" : "Sign up"}
+              </Link>
+              <p className="landing-label landing-book-note">
+                UB students only. Sign up with your @buffalo.edu email.
               </p>
             </div>
 
-            <div className="landing-hero-photos" aria-hidden="true">
-              <div className="landing-photo landing-photo--tall">
-                <span className="landing-photo-label">Hair</span>
-              </div>
-              <div className="landing-hero-photos-side">
-                <div className="landing-photo landing-photo--mid">
-                  <span className="landing-photo-label">Lashes</span>
-                </div>
-                <div className="landing-photo landing-photo--short">
-                  <span className="landing-photo-label">Nails</span>
-                </div>
-              </div>
+            <div className="landing-split-steps">
+              <h3 className="landing-steps-title">How it works</h3>
+              <ol className="landing-steps-list">
+                {STEPS.map((step) => (
+                  <li key={step.number} className="landing-step">
+                    <span className="landing-step-number" aria-hidden="true">
+                      {step.number}
+                    </span>
+                    <span className="landing-step-text">{step.text}</span>
+                  </li>
+                ))}
+              </ol>
             </div>
-          </div>
-        </section>
-
-        <section className="landing-section landing-services">
-          <div className="landing-container">
-            <h2 className="landing-heading landing-section-title">
-              For <em>everyone</em> on campus.
-            </h2>
-            <div className="landing-services-grid">
-              {SERVICES.map((name) => (
-                <div key={name} className="landing-service">
-                  <div className="landing-photo" aria-hidden="true" />
-                  <p className="landing-service-name">{name}</p>
-                </div>
-              ))}
-            </div>
-          </div>
-        </section>
-
-        <section className="landing-section landing-steps">
-          <div className="landing-container">
-            <h2 className="landing-heading landing-section-title">
-              How it <em>works</em>
-            </h2>
-            <ol className="landing-steps-list">
-              {STEPS.map((step) => (
-                <li key={step.number} className="landing-step">
-                  <span className="landing-step-number">{step.number}</span>
-                  <h3 className="landing-step-title">{step.title}</h3>
-                  <p className="landing-step-text">{step.text}</p>
-                </li>
-              ))}
-            </ol>
-          </div>
-        </section>
-
-        <section className="landing-section landing-cta">
-          <div className="landing-container">
-            <h2 className="landing-heading landing-cta-title">
-              Ready to <em>book?</em>
-            </h2>
-            <Link to="/sign-up" className="landing-btn landing-btn--primary">
-              Sign up
-            </Link>
           </div>
         </section>
       </main>
 
       <footer className="landing-footer">
-        <div className="landing-container">
-          <Link to="/" className="landing-wordmark">
-            Campus Glam
-          </Link>
-          <p className="landing-copyright">
-            © {new Date().getFullYear()} Campus Glam. All rights reserved.
+        <div className="landing-container landing-footer-inner">
+          <p className="landing-label">
+            © <span className="landing-footer-name">Campus Glam</span>
           </p>
+          <p className="landing-label">UB students only</p>
         </div>
       </footer>
     </div>

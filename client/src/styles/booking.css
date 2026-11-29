@@ -1,0 +1,405 @@
+/* Campus Glam booking dialog (components/BookingDialog.tsx). Colors and fonts
+   come from theme.css. Chips match the Browse filter chips. */
+
+.booking-dialog {
+  color-scheme: dark; /* dark native date picker and radios */
+  box-sizing: border-box;
+  width: min(560px, calc(100vw - 32px));
+  max-height: calc(100dvh - 48px);
+  margin: auto;
+  padding: 0;
+  overflow: auto;
+  border: 1px solid var(--gold);
+  border-radius: 12px;
+  background: var(--ink);
+  color: var(--ivory);
+  font-family: var(--font-body);
+  line-height: 1.5;
+}
+
+/* Keep the page behind the dialog from scrolling. */
+html:has(.booking-dialog[open]) {
+  overflow: hidden;
+}
+
+.booking-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.72);
+}
+
+.booking-panel {
+  padding: 28px;
+}
+
+.booking-dialog a:focus-visible,
+.booking-dialog button:focus-visible,
+.booking-dialog input:focus-visible,
+.booking-dialog textarea:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+
+/* Header */
+.booking-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding-bottom: 20px;
+  border-bottom: 1px solid var(--line);
+}
+
+.booking-eyebrow {
+  margin: 0;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--gold);
+}
+
+.booking-title {
+  margin: 4px 0 0;
+  font-family: var(--font-display);
+  font-weight: 500;
+  font-size: 2rem;
+  line-height: 1.15;
+  color: var(--ivory);
+  overflow-wrap: anywhere;
+}
+
+.booking-service-meta {
+  margin: 4px 0 0;
+  color: var(--stone);
+}
+
+.booking-close {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: transparent;
+  color: var(--ivory);
+  font: inherit;
+  font-size: 1.5rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.booking-close:hover {
+  border-color: var(--gold);
+  color: var(--gold);
+}
+
+/* Form sections */
+.booking-form {
+  display: flex;
+  flex-direction: column;
+}
+
+.booking-fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 22px 0;
+  border: none;
+  border-bottom: 1px solid var(--line);
+}
+
+/* Section headings (DATE, TIME, WHERE, NOTES): 22px of space above (the
+   section's padding), 12px below. */
+.booking-label {
+  display: block;
+  margin: 0 0 12px;
+  padding: 0;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1.5;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--gold);
+}
+
+/* A <legend> is normally drawn on the fieldset's top edge, which puts the
+   fieldset's padding below it instead of above. Floating it at full width
+   makes it sit inside the padding like the NOTES <label>. It stays the
+   fieldset's legend for screen readers. */
+legend.booking-label {
+  float: left;
+  width: 100%;
+}
+
+legend.booking-label + * {
+  clear: both;
+}
+
+/* Smaller labels inside a section ("Or pick a later date", "Details"):
+   16px from the content above, 8px to their field. */
+.booking-sublabel {
+  display: block;
+  margin: 16px 0 8px;
+  font-size: 0.875rem;
+  line-height: 1.5;
+  color: var(--stone);
+}
+
+.booking-muted {
+  margin: 0;
+  color: var(--stone);
+}
+
+.booking-loading {
+  color: var(--gold);
+}
+
+.booking-hint {
+  margin: 8px 0 0;
+  font-size: 0.875rem;
+  color: var(--error);
+}
+
+/* Chips: same as the Browse filter chips. Selected chips are gold. */
+.booking-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.booking-chip {
+  min-height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ivory);
+  font: inherit;
+  font-size: 0.9375rem;
+  cursor: pointer;
+}
+
+.booking-chip:hover {
+  border-color: var(--stone);
+}
+
+.booking-chip[aria-pressed="true"] {
+  border-color: var(--gold);
+  background: var(--gold);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.booking-slots-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.booking-slots-error .booking-hint {
+  margin: 0;
+}
+
+/* Inputs: same look as the Browse "Find a service" box */
+.booking-input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ivory);
+  font: inherit;
+  font-size: 0.9375rem;
+}
+
+.booking-input::placeholder {
+  color: var(--placeholder);
+}
+
+.booking-input:focus {
+  border-color: var(--gold);
+}
+
+.booking-date-input {
+  width: auto;
+  min-width: 200px;
+}
+
+.booking-textarea {
+  padding: 10px 12px;
+  resize: vertical;
+}
+
+/* Where: radio rows */
+.booking-radios {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.booking-radio {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.booking-radio:hover {
+  border-color: var(--stone);
+}
+
+.booking-radio:has(input:checked) {
+  border-color: var(--gold);
+  color: var(--gold);
+}
+
+.booking-radio input {
+  margin: 0;
+  accent-color: var(--gold);
+}
+
+.booking-notes-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.booking-counter {
+  font-size: 0.8125rem;
+  color: var(--stone);
+}
+
+/* Summary and submit */
+.booking-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 20px;
+}
+
+.booking-summary {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.25rem;
+  line-height: 1.3;
+  color: var(--ivory);
+}
+
+.booking-error {
+  margin: 0;
+  color: var(--error);
+}
+
+.booking-error:empty {
+  display: none;
+}
+
+/* Same as the Browse button */
+.booking-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-height: 48px;
+  padding: 0 24px;
+  border: 1px solid var(--gold);
+  border-radius: 10px;
+  background: var(--gold);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.booking-button:hover:not(:disabled) {
+  border-color: var(--gold-pressed);
+  background: var(--gold-pressed);
+}
+
+.booking-button:disabled {
+  opacity: 0.7;
+  cursor: default;
+}
+
+.booking-button--outline {
+  background: transparent;
+  color: var(--gold);
+}
+
+.booking-button--outline:hover:not(:disabled) {
+  border-color: var(--champagne);
+  background: transparent;
+  color: var(--champagne);
+}
+
+.booking-submit {
+  width: 100%;
+}
+
+.booking-payment-note {
+  margin: 0;
+  font-size: 0.875rem;
+  text-align: center;
+}
+
+/* Success */
+.booking-success {
+  padding-top: 24px;
+}
+
+.booking-success-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-weight: 500;
+  font-size: 2rem;
+  color: var(--gold);
+}
+
+.booking-success-title:focus {
+  outline: none;
+}
+
+.booking-success-text {
+  margin: 8px 0 0;
+  color: var(--ivory);
+}
+
+.booking-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 24px;
+}
+
+/* Phones: full screen */
+@media (max-width: 599px) {
+  .booking-dialog {
+    width: 100%;
+    max-width: none;
+    height: 100%;
+    max-height: none;
+    border: none;
+    border-radius: 0;
+  }
+
+  .booking-panel {
+    padding: 20px 16px calc(20px + env(safe-area-inset-bottom));
+  }
+
+  .booking-title {
+    font-size: 1.75rem;
+  }
+
+  .booking-date-input {
+    width: 100%;
+  }
+
+  .booking-actions .booking-button {
+    flex: 1;
+  }
+}
