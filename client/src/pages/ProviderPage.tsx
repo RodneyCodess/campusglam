@@ -11,6 +11,18 @@ import BookingDialog from "../components/BookingDialog";
 import LoadingScreen from "../components/LoadingScreen";
 import { useApi } from "../hooks/useApi";
 import { useCurrentUser } from "../hooks/useCurrentUser";
+import {
+  AUDIENCE_LABELS,
+  categoryLabel,
+  groupByCategory,
+} from "../lib/categories";
+import {
+  formatDuration,
+  formatPrice,
+  formatShortDate,
+  initials,
+  isNewProvider,
+} from "../lib/format";
 import "../styles/provider.css";
 import {
   CAMPUS_AREA_LABELS,
@@ -21,35 +33,6 @@ import {
 
 const REVIEWS_PAGE_SIZE = 10;
 const MAX_THUMBNAILS = 4;
-// Same "New" rule as the Browse cards.
-const NEW_PROVIDER_DAYS = 14;
-const DAY_MS = 24 * 60 * 60 * 1000;
-
-// Same labels as BrowsePage (SERVICE_CATEGORIES on the server).
-const CATEGORY_LABELS: Record<string, string> = {
-  braids: "Braids",
-  makeup: "Makeup",
-  nails: "Nails",
-  lashes: "Lashes",
-  haircut: "Haircut",
-  skincare: "Skincare",
-  hair: "Hair",
-  locs: "Locs",
-  other: "Other",
-};
-
-const AUDIENCE_LABELS: Record<string, string> = {
-  mens: "Men's",
-  womens: "Women's",
-};
-
-// "Nov 20, 2026", in Buffalo time.
-const REVIEW_DATE = new Intl.DateTimeFormat("en-US", {
-  month: "short",
-  day: "numeric",
-  year: "numeric",
-  timeZone: "America/New_York",
-});
 
 // /providers/:id. The profile is keyed by id so every bit of state (photo
 // error, reviews, retries) starts fresh when the id changes.
@@ -171,6 +154,35 @@ function ProviderProfileView({
     ownProviderId !== undefined &&
     ownProviderId === provider.id;
 
+  // The Book button for a service row, or why there isn't one.
+  function renderAction(service: ProviderService): ReactNode {
+    // Nothing until we know whose profile this is, so a provider never sees
+    // Book flash on their own page.
+    if (ownProviderId === undefined || isOwnProfile || !provider) {
+      return null;
+    }
+    if (!provider.is_accepting_bookings) {
+      return <p className="provider-service-closed">Not accepting bookings</p>;
+    }
+    return (
+      <button
+        type="button"
+        className="provider-button provider-book"
+        ref={(button) => {
+          if (button) {
+            bookButtons.current.set(service.id, button);
+          } else {
+            bookButtons.current.delete(service.id);
+          }
+        }}
+        onClick={() => setBooking(service)}
+        aria-label={`Book ${service.title}`}
+      >
+        Book
+      </button>
+    );
+  }
+
   return (
     <div className="provider">
       <BackLink />
@@ -213,45 +225,42 @@ function ProviderProfileView({
               Services
             </h2>
             {isOwnProfile && provider.services.length > 0 && (
-              <p className="provider-own-note">This is your profile.</p>
+              <div className="provider-own-note">
+                <p>This is your profile.</p>
+                <p>
+                  Want to edit your profile?{" "}
+                  <Link to="/dashboard" className="provider-own-link">
+                    Go to dashboard
+                  </Link>
+                </p>
+              </div>
             )}
             {provider.services.length === 0 ? (
               <p className="provider-empty">No services listed yet.</p>
             ) : (
-              <ul className="provider-services">
-                {provider.services.map((service) => (
-                  <ServiceRow
-                    key={service.id}
-                    service={service}
-                    action={
-                      // Nothing until we know whose profile this is, so a
-                      // provider never sees Book flash on their own page.
-                      ownProviderId === undefined ||
-                      isOwnProfile ? null : !provider.is_accepting_bookings ? (
-                        <p className="provider-service-closed">
-                          Not accepting bookings
-                        </p>
-                      ) : (
-                        <button
-                          type="button"
-                          className="provider-button provider-book"
-                          ref={(button) => {
-                            if (button) {
-                              bookButtons.current.set(service.id, button);
-                            } else {
-                              bookButtons.current.delete(service.id);
-                            }
-                          }}
-                          onClick={() => setBooking(service)}
-                          aria-label={`Book ${service.title}`}
-                        >
-                          Book
-                        </button>
-                      )
-                    }
-                  />
-                ))}
-              </ul>
+              groupByCategory(provider.services).map((group) => (
+                <section
+                  key={group.category}
+                  className="provider-category"
+                  aria-labelledby={`provider-category-${group.category}`}
+                >
+                  <h3
+                    id={`provider-category-${group.category}`}
+                    className="provider-category-title"
+                  >
+                    {categoryLabel(group.category)}
+                  </h3>
+                  <ul className="provider-services">
+                    {group.items.map((service) => (
+                      <ServiceRow
+                        key={service.id}
+                        service={service}
+                        action={renderAction(service)}
+                      />
+                    ))}
+                  </ul>
+                </section>
+              ))
             )}
           </section>
 
@@ -309,9 +318,7 @@ function ProviderHeader({ provider }: { provider: ProviderProfile }) {
   const area = provider.campus_area
     ? CAMPUS_AREA_LABELS[provider.campus_area]
     : undefined;
-  const isNew =
-    Date.now() - new Date(provider.created_at).getTime() <
-    NEW_PROVIDER_DAYS * DAY_MS;
+  const isNew = isNewProvider(provider.created_at);
   const handle = provider.instagram_handle?.trim().replace(/^@/, "") ?? "";
 
   return (
@@ -340,7 +347,28 @@ function ProviderHeader({ provider }: { provider: ProviderProfile }) {
         <ul className="provider-facts">
           {/* Older rows may hold an area the app no longer offers; skip it. */}
           {area && <li>{area}</li>}
-          <li>{ratingText(provider.rating_avg, provider.review_count)}</li>
+          {provider.rating_avg === null || provider.review_count === 0 ? (
+            <li>No reviews yet</li>
+          ) : (
+            <>
+              <li className="provider-fact-rating">
+                <span className="provider-stars" aria-hidden="true">
+                  {"★".repeat(Math.round(provider.rating_avg))}
+                  <span className="provider-stars-empty">
+                    {"★".repeat(5 - Math.round(provider.rating_avg))}
+                  </span>
+                </span>
+                <span aria-hidden="true">{provider.rating_avg.toFixed(1)}</span>
+                <span className="provider-visually-hidden">
+                  Rated {provider.rating_avg.toFixed(1)} out of 5
+                </span>
+              </li>
+              <li>
+                {provider.review_count}{" "}
+                {provider.review_count === 1 ? "review" : "reviews"}
+              </li>
+            </>
+          )}
           {handle && (
             <li>
               <a
@@ -374,18 +402,15 @@ function ServiceRow({
     service.category === "haircut"
       ? AUDIENCE_LABELS[service.audience]
       : undefined;
-  const meta = [
-    CATEGORY_LABELS[service.category] ?? service.category,
-    audience,
-    `${service.duration_min} min`,
-  ].filter(Boolean);
+  // The category is the section heading, so it isn't repeated here.
+  const meta = [audience, formatDuration(service.duration_min)].filter(Boolean);
   const thumbnails = service.images.slice(0, MAX_THUMBNAILS);
 
   return (
     <li className="provider-service">
       <div className="provider-service-main">
         <div className="provider-service-head">
-          <h3 className="provider-service-title">{service.title}</h3>
+          <h4 className="provider-service-title">{service.title}</h4>
           <p className="provider-service-price">{formatPrice(service.price)}</p>
         </div>
         <p className="provider-service-meta">{meta.join(" · ")}</p>
@@ -538,7 +563,7 @@ function ReviewsSection({ providerId }: { providerId: number }) {
                         className="provider-review-date"
                         dateTime={review.created_at}
                       >
-                        {REVIEW_DATE.format(new Date(review.created_at))}
+                        {formatShortDate(review.created_at)}
                       </time>
                     </div>
                     {review.comment && (
@@ -594,30 +619,4 @@ function Stars({ rating }: { rating: number }) {
       </span>
     </span>
   );
-}
-
-// Same helpers as BrowsePage.
-// "Crown & Coil" -> "CC", "Fade Lab" -> "FL", "Jordan" -> "J"
-function initials(name: string): string {
-  return name
-    .split(/\s+/)
-    .filter((word) => /[A-Za-z0-9]/.test(word))
-    .slice(0, 2)
-    .map((word) => word.match(/[A-Za-z0-9]/)![0].toUpperCase())
-    .join("");
-}
-
-// "4.3 · 3 reviews", "5.0 · 1 review", or "No reviews yet" (never 0 stars).
-function ratingText(ratingAvg: number | null, reviewCount: number): string {
-  if (ratingAvg === null || reviewCount === 0) {
-    return "No reviews yet";
-  }
-  const noun = reviewCount === 1 ? "review" : "reviews";
-  return `${ratingAvg.toFixed(1)} · ${reviewCount} ${noun}`;
-}
-
-// "25.00" -> "$25", "25.5" -> "$25.50"
-function formatPrice(price: string): string {
-  const amount = Number(price);
-  return Number.isInteger(amount) ? `$${amount}` : `$${amount.toFixed(2)}`;
 }

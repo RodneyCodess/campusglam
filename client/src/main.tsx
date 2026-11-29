@@ -3,7 +3,7 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { BrowserRouter } from 'react-router'
 // theme.css first: its font @import must lead the CSS bundle, and index.css
-// must come after it so other pages keep their own --error color.
+// uses its variables.
 import './styles/theme.css'
 import './index.css'
 import App from './App.tsx'
@@ -39,7 +39,6 @@ createRoot(document.getElementById('root')!).render(
 )
 
 // index.html paints html and body dark inline so the first frame is never
-// white. Drop that now so each page's own background (some still light)
-// applies. The dark spinner in #root covers the screen until React renders.
+// white. index.css does the same from here on, so drop the inline copy.
 document.documentElement.style.removeProperty('background')
 document.body.style.removeProperty('background')

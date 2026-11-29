@@ -2,14 +2,44 @@ const API_BASE_URL =
   import.meta.env.VITE_API_BASE_URL ?? "http://localhost:4000";
 
 // Thrown when the server answers with a non-2xx status.
-// `status` is the HTTP status code (401, 403, 404, ...).
+// `status` is the HTTP status code (401, 403, 404, ...). For validation
+// errors (400 "Invalid request"), `details` holds the per-field and other
+// messages from the body, e.g. ["Price must be more than 0"].
 export class ApiError extends Error {
   status: number;
+  details: string[];
 
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, details: string[] = []) {
     super(message);
     this.status = status;
+    this.details = details;
   }
+}
+
+// Collects the messages from a 400 body's `fields` and `other`.
+function validationDetails(data: unknown): string[] {
+  if (!data || typeof data !== "object") return [];
+  const messages: string[] = [];
+  const { fields, other } = data as { fields?: unknown; other?: unknown };
+  if (fields && typeof fields === "object") {
+    for (const list of Object.values(fields)) {
+      if (Array.isArray(list)) messages.push(...list.map(String));
+    }
+  }
+  if (Array.isArray(other)) messages.push(...other.map(String));
+  return [...new Set(messages)];
+}
+
+// The text to show people for a failed request: the server's `error`, or the
+// field messages for a validation error. Network failures get `fallback`.
+export function errorMessage(
+  err: unknown,
+  fallback = "Something went wrong. Check your connection and try again.",
+): string {
+  if (err instanceof ApiError) {
+    return err.details.length > 0 ? err.details.join(" ") : err.message;
+  }
+  return fallback;
 }
 
 export interface ApiFetchOptions {
@@ -55,6 +85,7 @@ export async function apiFetch<T>(
       response.status,
       serverMessage ??
         `${method} ${path} failed with status ${response.status}`,
+      validationDetails(data),
     );
   }
 

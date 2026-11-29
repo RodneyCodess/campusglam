@@ -3,11 +3,17 @@
 //
 //   npm run seed:dev   (from server/)
 //
+// Optional: SEED_FOR_EMAIL=you@buffalo.edu npm run seed:dev
+// also gives that real (already signed-up) user sample bookings with seed
+// providers, and, if they have a provider profile, sample requests from the
+// seed students. See addSampleAppointmentsFor() below.
+//
 // Every seed user has a clerk_user_id starting with "seed_". Re-running first
 // deletes everything those users own, then inserts fresh rows, so it's safe
-// to run again. Real users' rows are never touched, except appointments a
-// real user booked with a seed provider (those are deleted with the seed
-// provider they point at).
+// to run again. Real users' rows are never touched, except appointments
+// between a real user and a seed user (a real user booking a seed provider,
+// or a seed student booking a real provider): those are deleted with the
+// seed user they point at.
 import type { Knex } from "knex";
 import { db } from "../src/db/knex";
 
@@ -23,6 +29,11 @@ function daysAgo(days: number, hour = 12): Date {
   const date = new Date(Date.now() - days * DAY_MS);
   date.setUTCHours(hour, 0, 0, 0);
   return date;
+}
+
+// `hour` is UTC: 15 is 10 AM in New York in winter, 11 AM in summer.
+function daysAhead(days: number, hour = 12): Date {
+  return daysAgo(-days, hour);
 }
 
 interface SeedService {
@@ -382,6 +393,8 @@ async function seed() {
     }
 
     let reviewsAdded = 0;
+    // Bookable seed providers (not rejected), for SEED_FOR_EMAIL.
+    const bookable: SeedBookable[] = [];
     for (const [index, provider] of PROVIDERS.entries()) {
       const createdAt = daysAgo(provider.created_days_ago);
       const [user] = await trx("users")
@@ -422,7 +435,15 @@ async function seed() {
             created_at: createdAt,
           })),
         )
-        .returning(["id", "price", "duration_min"]);
+        .returning(["id", "price", "duration_min", "is_active"]);
+
+      if (provider.verification_status !== "rejected") {
+        bookable.push({
+          providerId: profile.id,
+          name: provider.business_name,
+          services: services.filter((service) => service.is_active),
+        });
+      }
 
       const hours = provider.hours ?? DEFAULT_HOURS;
       const availability = hours.flatMap((block) =>
@@ -475,7 +496,233 @@ async function seed() {
         `${STUDENTS.length} seed students and ${reviewsAdded} reviews. ` +
         `Polished Studio has no weekly hours (for the "no times" state).`,
     );
+
+    const email = process.env.SEED_FOR_EMAIL?.trim();
+    if (email) {
+      await addSampleAppointmentsFor(trx, email, bookable, studentIds);
+    }
   });
+}
+
+interface SeedBookable {
+  providerId: number;
+  name: string;
+  services: { id: number; price: string; duration_min: number }[];
+}
+
+interface SampleAppointment {
+  clientId: number;
+  providerId: number;
+  service: { id: number; price: string; duration_min: number };
+  start: Date;
+  status: "requested" | "confirmed" | "completed" | "cancelled";
+  location_type: "provider_place" | "client_place" | "campus_spot";
+  location_details?: string;
+  client_notes?: string;
+}
+
+// requested and confirmed appointments hold their time: the database refuses
+// two that overlap for the same client or the same provider
+// (appointments_no_client_overlap / appointments_no_provider_overlap). The
+// real user may already have bookings, so move a sample a day later until
+// it fits. Returns null if nothing fits within two weeks.
+async function freeStart(
+  trx: Knex.Transaction,
+  sample: SampleAppointment,
+): Promise<Date | null> {
+  if (sample.status !== "requested" && sample.status !== "confirmed") {
+    return sample.start;
+  }
+  for (let shift = 0; shift < 14; shift += 1) {
+    const start = new Date(sample.start.getTime() + shift * DAY_MS);
+    const end = new Date(
+      start.getTime() + sample.service.duration_min * 60_000,
+    );
+    const clash = await trx("appointments")
+      .whereIn("status", ["requested", "confirmed"])
+      .where((query) =>
+        query
+          .where("client_id", sample.clientId)
+          .orWhere("provider_id", sample.providerId),
+      )
+      .where("start_at", "<", end)
+      .where("end_at", ">", start)
+      .first("id");
+    if (!clash) return start;
+  }
+  return null;
+}
+
+async function insertSample(
+  trx: Knex.Transaction,
+  sample: SampleAppointment,
+): Promise<boolean> {
+  const start = await freeStart(trx, sample);
+  if (!start) {
+    console.warn(
+      `  Skipped a ${sample.status} sample: no free time in the next two weeks.`,
+    );
+    return false;
+  }
+  await trx("appointments").insert({
+    client_id: sample.clientId,
+    provider_id: sample.providerId,
+    service_id: sample.service.id,
+    start_at: start,
+    end_at: new Date(start.getTime() + sample.service.duration_min * 60_000),
+    status: sample.status,
+    price: sample.service.price,
+    location_type: sample.location_type,
+    location_details: sample.location_details ?? null,
+    client_notes: sample.client_notes ?? null,
+    is_paid: sample.status === "completed",
+    created_at: new Date(Math.min(Date.now(), start.getTime()) - 2 * DAY_MS),
+  });
+  return true;
+}
+
+// Sample appointments for one real user, so My bookings and the dashboard
+// have something to show. Every one of them involves a seed user, so the
+// cleanup at the top of seed() removes them on the next run.
+async function addSampleAppointmentsFor(
+  trx: Knex.Transaction,
+  email: string,
+  bookable: SeedBookable[],
+  studentIds: number[],
+) {
+  const user = await trx("users")
+    .whereRaw("lower(email) = lower(?)", [email])
+    .whereNot("clerk_user_id", "like", `${SEED_PREFIX}%`)
+    .first("id", "full_name");
+  if (!user) {
+    console.warn(
+      `SEED_FOR_EMAIL: no signed-up user with the email ${email}. ` +
+        "Sign in to the app once, then run the seed again.",
+    );
+    return;
+  }
+
+  // As a client, with four different seed providers.
+  const pick = (index: number) => bookable[index % bookable.length];
+  const asClient: SampleAppointment[] = [
+    {
+      clientId: user.id,
+      providerId: pick(0).providerId,
+      service: pick(0).services[0],
+      start: daysAhead(3, 15),
+      status: "requested",
+      location_type: "campus_spot",
+      location_details: "Capen Hall, 2nd floor lounge",
+      client_notes: "First time booking. Running about 5 minutes late is OK?",
+    },
+    {
+      clientId: user.id,
+      providerId: pick(1).providerId,
+      service: pick(1).services[0],
+      start: daysAhead(5, 19),
+      status: "confirmed",
+      location_type: "provider_place",
+    },
+    {
+      clientId: user.id,
+      providerId: pick(3).providerId,
+      service: pick(3).services[0],
+      start: daysAgo(4, 16),
+      status: "completed",
+      location_type: "client_place",
+      location_details: "Ellicott, Porter Hall",
+    },
+    {
+      clientId: user.id,
+      providerId: pick(4).providerId,
+      service: pick(4).services[0],
+      start: daysAhead(8, 21),
+      status: "cancelled",
+      location_type: "campus_spot",
+      location_details: "Student Union",
+    },
+  ];
+  let added = 0;
+  for (const sample of asClient) {
+    if (await insertSample(trx, sample)) added += 1;
+  }
+  console.log(
+    `Added ${added} sample bookings for ${email} as a client ` +
+      "(requested, confirmed, completed without a review, cancelled).",
+  );
+
+  // As a provider, from the seed students.
+  const profile = await trx("provider_profiles")
+    .where("user_id", user.id)
+    .first("id");
+  if (!profile) {
+    console.log(`${email} has no provider profile, so no incoming requests.`);
+    return;
+  }
+  const service =
+    (await trx("services")
+      .where({ provider_id: profile.id, is_active: true })
+      .orderBy("id")
+      .first("id", "price", "duration_min")) ??
+    (await trx("services")
+      .where({ provider_id: profile.id })
+      .orderBy("id")
+      .first("id", "price", "duration_min"));
+  if (!service) {
+    console.log(
+      `${email} has a provider profile but no services, so no incoming ` +
+        "requests. Add a service, then run the seed again.",
+    );
+    return;
+  }
+
+  const [first, second] = studentIds;
+  const asProvider: SampleAppointment[] = [
+    {
+      clientId: first,
+      providerId: profile.id,
+      service,
+      start: daysAhead(2, 17),
+      status: "requested",
+      location_type: "campus_spot",
+      location_details: "Lockwood Library entrance",
+      client_notes: "Could you do something low-maintenance?",
+    },
+    {
+      clientId: second,
+      providerId: profile.id,
+      service,
+      start: daysAhead(4, 20),
+      status: "confirmed",
+      location_type: "provider_place",
+    },
+    {
+      // Already over but still confirmed: tests "Mark complete".
+      clientId: first,
+      providerId: profile.id,
+      service,
+      start: daysAgo(1, 15),
+      status: "confirmed",
+      location_type: "client_place",
+      location_details: "Governors, room 214",
+    },
+    {
+      clientId: second,
+      providerId: profile.id,
+      service,
+      start: daysAgo(6, 18),
+      status: "completed",
+      location_type: "provider_place",
+    },
+  ];
+  added = 0;
+  for (const sample of asProvider) {
+    if (await insertSample(trx, sample)) added += 1;
+  }
+  console.log(
+    `Added ${added} sample appointments for ${email} as a provider ` +
+      "(requested, confirmed upcoming, confirmed and over, completed).",
+  );
 }
 
 seed()

@@ -1,6 +1,5 @@
 /* Campus Glam provider profile (/providers/:id). Colors and fonts come from
-   theme.css. The dark page background and nav come from the shared rules at
-   the top of browse.css (they match .provider as well as .browse). */
+   theme.css. The dark page background and nav come from index.css. */
 
 .provider {
   color-scheme: dark;
@@ -111,21 +110,46 @@
   color: var(--ivory);
 }
 
+/* "North Campus | ★★★★☆ 4.3 | 3 reviews | @handle". One column gap sets
+   every space: each item after the first draws a thin gold line centred in
+   the gap before it, so the space on both sides of every line is half the
+   gap. When the row wraps, the line before a row's first item sits left of
+   the list and is clipped, so no line hangs at the start or end of a row. */
 .provider-facts {
+  --provider-facts-gap: 24px;
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 0;
+  align-items: center;
+  column-gap: var(--provider-facts-gap);
+  row-gap: 6px;
   margin: 8px 0 0;
   padding: 0;
   list-style: none;
   color: var(--stone);
+  /* Clips only the line before each row's first item (it sits half a gap
+     left of the list); the extra 6px keeps focus rings visible. */
+  clip-path: inset(-6px -6px -6px -6px);
 }
 
-/* "North Campus · 4.3 · 3 reviews · @handle" */
+.provider-facts li {
+  position: relative;
+}
+
 .provider-facts li + li::before {
-  content: "·";
-  margin: 0 10px;
-  color: var(--line);
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: calc(var(--provider-facts-gap) / -2 - 0.5px);
+  width: 1px;
+  height: 14px;
+  background: color-mix(in srgb, var(--gold) 60%, transparent);
+  transform: translateY(-50%);
+}
+
+.provider-fact-rating {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .provider-instagram {
@@ -156,6 +180,12 @@
   white-space: pre-line;
 }
 
+/* Less space between the bio and the divider line after it. The space below
+   the line (the section's padding-top) stays the same as other sections. */
+.provider-bio + .provider-section {
+  margin-top: 22px;
+}
+
 /* Sections */
 .provider-section {
   margin-top: 48px;
@@ -182,7 +212,20 @@
   color: var(--gold);
 }
 
-/* Services */
+/* Services, one section per category */
+.provider-category + .provider-category {
+  margin-top: 32px;
+}
+
+.provider-category-title {
+  margin: 0 0 12px;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--gold);
+}
+
 .provider-services {
   margin: 0;
   padding: 0;
@@ -194,7 +237,7 @@
 
 .provider-service {
   display: grid;
-  /* Right column is held for the Book button (next step). */
+  /* Right column holds the Book button. */
   grid-template-columns: minmax(0, 1fr) 140px;
   gap: 24px;
   padding: 22px 24px;
@@ -278,9 +321,25 @@
   color: var(--stone);
 }
 
+/* Sits close under the Services heading (which has 20px below it). */
 .provider-own-note {
-  margin: 0 0 16px;
-  color: var(--gold);
+  margin: -12px 0 16px;
+  color: var(--error);
+}
+
+.provider-own-note p {
+  margin: 0;
+}
+
+.provider-own-link {
+  color: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.provider-own-link:hover {
+  color: var(--ivory);
 }
 
 /* Reviews */

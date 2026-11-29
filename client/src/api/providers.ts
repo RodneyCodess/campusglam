@@ -5,6 +5,7 @@ import type {
   ListProvidersParams,
   ListProvidersResponse,
   MyProviderProfile,
+  ProviderInput,
   ProviderProfile,
   ProviderReviewsResponse,
   SlotsResponse,
@@ -84,4 +85,27 @@ export function createAppointment(
     client_notes: input.client_notes,
   };
   return api<Appointment>("/api/appointments", { method: "POST", body });
+}
+
+// Creates the signed-in user's provider profile ("Become a provider").
+// Throws ApiError 409 if they already have one.
+export function createProvider(
+  api: Api,
+  input: ProviderInput & { bio: string },
+): Promise<MyProviderProfile> {
+  return api<MyProviderProfile>("/api/providers", {
+    method: "POST",
+    body: input,
+  });
+}
+
+// Updates the signed-in user's own profile. Send only the fields to change.
+export function updateMyProvider(
+  api: Api,
+  changes: ProviderInput,
+): Promise<MyProviderProfile> {
+  return api<MyProviderProfile>("/api/providers/me", {
+    method: "PATCH",
+    body: changes,
+  });
 }

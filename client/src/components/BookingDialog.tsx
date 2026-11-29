@@ -4,11 +4,11 @@ import { Link } from "react-router";
 import { ApiError } from "../api/client";
 import { createAppointment, listSlots } from "../api/providers";
 import { useApi } from "../hooks/useApi";
+import { formatPrice } from "../lib/format";
 import "../styles/booking.css";
 import type { LocationType, ProviderService, Slot } from "../types/provider";
 
 const TIME_ZONE = "America/New_York";
-const QUICK_DAYS = 7;
 const MAX_DAYS_AHEAD = 60; // same limit as the slots endpoint
 const DETAILS_MAX = 200;
 const NOTES_MAX = 500;
@@ -45,20 +45,9 @@ function formatDay(date: string, options: Intl.DateTimeFormatOptions): string {
   }).format(new Date(`${date}T00:00:00Z`));
 }
 
-// "Sat 28"
-function quickLabel(date: string): string {
-  return `${formatDay(date, { weekday: "short" })} ${formatDay(date, { day: "numeric" })}`;
-}
-
 // "Sat, Nov 28"
 function longLabel(date: string): string {
   return formatDay(date, { weekday: "short", month: "short", day: "numeric" });
-}
-
-// "25.00" -> "$25", "25.5" -> "$25.50"
-function formatPrice(price: string): string {
-  const amount = Number(price);
-  return Number.isInteger(amount) ? `$${amount}` : `$${amount.toFixed(2)}`;
 }
 
 type SlotsState =
@@ -91,9 +80,6 @@ export default function BookingDialog({
   // keeps a consistent range (the server rejects past dates anyway).
   const [today] = useState(todayInNewYork);
   const lastDay = addDays(today, MAX_DAYS_AHEAD);
-  const quickDates = Array.from({ length: QUICK_DAYS }, (_, index) =>
-    addDays(today, index),
-  );
 
   const [date, setDate] = useState<string | null>(null);
   const [dateHint, setDateHint] = useState<string | null>(null);
@@ -287,44 +273,28 @@ export default function BookingDialog({
           </div>
         ) : (
           <form className="booking-form" onSubmit={handleSubmit} noValidate>
-            {/* 1. Date */}
-            <fieldset className="booking-fieldset">
-              <legend className="booking-label">Date</legend>
-              <div className="booking-chips">
-                {quickDates.map((day) => (
-                  <button
-                    key={day}
-                    type="button"
-                    className="booking-chip"
-                    aria-pressed={date === day}
-                    aria-label={longLabel(day)}
-                    onClick={() => pickDate(day)}
-                  >
-                    {quickLabel(day)}
-                  </button>
-                ))}
-              </div>
-              <div className="booking-date-field">
-                <label htmlFor="booking-date" className="booking-sublabel">
-                  Or pick a later date
-                </label>
-                <input
-                  id="booking-date"
-                  className="booking-input booking-date-input"
-                  type="date"
-                  min={today}
-                  max={lastDay}
-                  value={date ?? ""}
-                  onChange={(event) => handleDateInput(event.target.value)}
-                  aria-describedby={dateHint ? "booking-date-hint" : undefined}
-                />
-              </div>
+            {/* 1. Date: today through 60 days ahead, New York time. Starts
+                empty so the person picks their own day. */}
+            <div className="booking-fieldset">
+              <label htmlFor="booking-date" className="booking-label">
+                Date
+              </label>
+              <input
+                id="booking-date"
+                className="booking-input booking-date-input"
+                type="date"
+                min={today}
+                max={lastDay}
+                value={date ?? ""}
+                onChange={(event) => handleDateInput(event.target.value)}
+                aria-describedby={dateHint ? "booking-date-hint" : undefined}
+              />
               {dateHint && (
                 <p id="booking-date-hint" className="booking-hint" role="alert">
                   {dateHint}
                 </p>
               )}
-            </fieldset>
+            </div>
 
             {/* 2. Time */}
             <fieldset className="booking-fieldset">

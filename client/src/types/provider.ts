@@ -155,3 +155,111 @@ export interface Appointment {
   is_paid: boolean;
   created_at: string;
 }
+
+// A service as its owner sees it (GET /api/services/mine), including hidden
+// ones. POST/PATCH/DELETE answers have the same shape without `images`.
+export interface MyService {
+  id: number;
+  provider_id: number;
+  category: string;
+  title: string;
+  description: string | null;
+  price: string;
+  duration_min: number;
+  audience: ServiceAudience;
+  is_active: boolean;
+  created_at: string;
+  images: ServiceImage[];
+}
+
+// POST /api/services body (PATCH takes any subset, plus is_active).
+export interface ServiceInput {
+  category: string;
+  title: string;
+  description?: string | null;
+  price: number;
+  duration_min: number;
+  audience?: ServiceAudience;
+}
+
+// POST /api/providers and PATCH /api/providers/me body.
+export interface ProviderInput {
+  bio?: string;
+  business_name?: string | null;
+  instagram_handle?: string | null;
+  campus_area?: CampusArea | null;
+  is_accepting_bookings?: boolean;
+}
+
+// One weekly hours block. day_of_week: 0 = Sunday ... 6 = Saturday. Times
+// are New York wall-clock "HH:MM"; end_time may be "24:00".
+export interface AvailabilityBlock {
+  id?: number;
+  day_of_week: number;
+  start_time: string;
+  end_time: string;
+}
+
+export interface AvailabilityResponse {
+  time_zone: "America/New_York";
+  blocks: AvailabilityBlock[];
+}
+
+// Fields shared by GET /api/appointments/mine and /incoming.
+interface AppointmentListBase {
+  id: number;
+  status: AppointmentStatus;
+  start_at: string;
+  end_at: string;
+  price: string;
+  location_type: LocationType;
+  location_details: string | null;
+  client_notes: string | null;
+  created_at: string;
+  service: { id: number; title: string; category: string };
+}
+
+// One of your bookings as a client.
+export interface MyAppointment extends AppointmentListBase {
+  provider: { id: number; full_name: string; business_name: string | null };
+}
+
+// One of your appointments as a provider. Only the client's name is shared.
+export interface IncomingAppointment extends AppointmentListBase {
+  client: { full_name: string };
+}
+
+export interface AppointmentListResponse<T> {
+  appointments: T[];
+  limit: number;
+  offset: number;
+}
+
+export interface AppointmentListParams {
+  status?: AppointmentStatus;
+  when?: "upcoming" | "past";
+  limit?: number;
+  offset?: number;
+}
+
+// One review you wrote (GET /api/reviews/mine).
+export interface MyReview {
+  id: number;
+  appointment_id: number;
+  rating: number;
+  comment: string | null;
+  created_at: string;
+}
+
+export interface CreateReviewInput {
+  appointment_id: number;
+  rating: number; // 1 to 5
+  comment?: string | null;
+}
+
+// Step 1 of a photo upload: a signed form for storage. See docs/api.md.
+export interface PhotoUpload {
+  upload: { url: string; fields: Record<string, string> };
+  key: string;
+  expires_at: string;
+}
