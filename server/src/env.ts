@@ -119,7 +119,7 @@ function loadStorage(problems: string[]) {
   }
 
   // Local storage needs its keys in .env. On AWS, leave them out: the SDK
-  // uses the App Runner instance role instead.
+  // uses the ECS task role instead.
   if (
     endpoint &&
     (!process.env.AWS_ACCESS_KEY_ID?.trim() ||

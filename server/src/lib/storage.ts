@@ -21,7 +21,7 @@ import {
 const config = env.storage;
 
 // Credentials come from the AWS SDK's usual places: AWS_ACCESS_KEY_ID and
-// AWS_SECRET_ACCESS_KEY locally, the App Runner instance role on AWS.
+// AWS_SECRET_ACCESS_KEY locally, the ECS task role on AWS.
 const client = config
   ? new S3Client({
       region: config.region,

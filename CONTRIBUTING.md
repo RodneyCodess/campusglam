@@ -262,29 +262,49 @@ What each part needs:
 
 - **`npm run build`** needs TypeScript, a devDependency. Only `src/` is compiled. `scripts/`, `migrations/` and `knexfile.ts` are not part of the app build.
 - **`npm start`** needs only the regular `dependencies`. It reads its settings from environment variables (see [below](#production-environment-variables)). Set them on the host instead of using a `.env` file. If any required one is missing, the server exits right away and lists what to fix.
-- **`npm run migrate`** runs the TypeScript migrations directly. The knex CLI loads them with `ts-node`, a devDependency, so run it somewhere devDependencies are installed and that can reach the database: your machine, or the host's build or pre-deploy step. It uses the same database settings as the app (`DATABASE_URL`, `DATABASE_SSL`, `DATABASE_SSL_CA_FILE`), so set those three for that one command. It doesn't need the Clerk or CORS variables. Check first with `npx knex migrate:list`, which shows applied and pending migrations without changing anything.
-- If the host removes devDependencies before migrations run, move `ts-node` from `devDependencies` to `dependencies`.
+- **`npm run migrate`** runs the TypeScript migrations directly. The knex CLI loads them with `ts-node`. `ts-node` and `typescript` are regular `dependencies` (not devDependencies), so this also works where only `dependencies` are installed, like the Docker image. It uses the same database settings as the app (`DATABASE_URL`, `DATABASE_SSL`, `DATABASE_SSL_CA_FILE`). It doesn't need the Clerk, CORS or storage variables. Check first with `npx knex migrate:list`, which shows applied and pending migrations without changing anything.
 - Don't run `npm run seed:dev` against production. It refuses when `NODE_ENV=production`.
 
-Run migrations **before** starting the new version of the app, so the new code never runs against old tables.
+Run migrations **before** starting the new version of the app, so the new code never runs against old tables. The Docker image does this for you on every start.
+
+### Docker image
+
+`server/Dockerfile` builds the image that runs on ECS. It's a two-stage build: the first stage compiles TypeScript, and the final image (Node 24 slim, `linux/amd64`, runs as the unprivileged `node` user) gets only the compiled app, production dependencies, migrations and the RDS certificate bundle. On start, `docker-entrypoint.sh` runs `knex migrate:latest` and then the server. If a migration fails, the server doesn't start and the container exits with an error. Set `RUN_MIGRATIONS=false` to skip migrations. On `SIGTERM` (ECS stopping a task), the server finishes requests in progress and closes the database pool before exiting.
+
+The build needs `server/certs/rds-global-bundle.pem` (download command [below](#production-environment-variables)).
+
+**Build and run it locally** against your Docker Postgres. Inside a container, `localhost` means the container itself, so the database address must be `host.docker.internal` (Docker Desktop's name for your computer) instead. Make a container copy of your `.env` with that swapped in. `.env.*` files are ignored by both git and Docker, so the copy never gets committed or baked into the image.
+
+```bash
+cd server
+docker build -t campusglam-server .
+sed 's/@localhost:/@host.docker.internal:/' .env > .env.docker
+docker run --rm --name campusglam-server --env-file .env.docker \
+  -e NODE_ENV=development -e PORT=8080 -p 8080:8080 campusglam-server
+```
+
+In PowerShell, make the copy with `(Get-Content .env) -replace '@localhost:', '@host.docker.internal:' | Set-Content .env.docker` and put the `docker run` on one line (drop the `\`). Then open `http://localhost:8080/health`, and stop it with `Ctrl+C` or `docker stop campusglam-server`.
+
+`NODE_ENV=development` is there because the image defaults to `production`, which also requires `CORS_ORIGINS` and the `STORAGE_*` variables. Photo storage running on your computer (SeaweedFS) is reached the same way: `STORAGE_ENDPOINT=http://host.docker.internal:8333`. Browsers would then get photo URLs with that name, so also set `STORAGE_PUBLIC_URL=http://localhost:8333/campusglam-dev`.
 
 ### Production environment variables
 
 | Variable | Required? | What it's for | Example |
 |---|---|---|---|
 | `NODE_ENV` | Set it in production | `production` turns on the production checks: `CORS_ORIGINS`, `STORAGE_BUCKET` and `STORAGE_REGION` become required, and `seed:dev` refuses to run. | `production` |
-| `PORT` | No (default `4000`) | The port the server listens on. In App Runner, set it to the same port as the service's **Port** setting. | `8080` |
+| `PORT` | No (default `4000`; the Docker image sets `8080`) | The port the server listens on. Must match the ECS **container port**. | `8080` |
+| `RUN_MIGRATIONS` | No (default `true`) | Docker image only. `false` skips running migrations when the container starts. | `true` |
 | `DATABASE_URL` | Yes | Postgres connection string. Don't add `?sslmode=...` when `DATABASE_SSL=true`: the server refuses that, because it would override the certificate settings. | `postgres://campusglam:PASSWORD@campusglam.abc123.us-east-1.rds.amazonaws.com:5432/beauty_glam` |
 | `DATABASE_SSL` | For RDS | `true` encrypts the database connection and verifies the server's certificate. Leave it unset (or `false`) for local Docker Postgres. | `true` |
 | `DATABASE_SSL_CA_FILE` | For RDS | Path to the certificate authority bundle used to verify the database's certificate. Relative to `server/`. | `certs/rds-global-bundle.pem` |
 | `CLERK_PUBLISHABLE_KEY` | Yes | Clerk key used to check sign-ins. Use the **production** instance's key. | `pk_live_...` |
-| `CLERK_SECRET_KEY` | Yes | Clerk secret key. Treat it like a password: store it as a secret in App Runner, never in git. | `sk_live_...` |
+| `CLERK_SECRET_KEY` | Yes | Clerk secret key. Treat it like a password: keep it in AWS Secrets Manager and reference it from ECS (below), never in git. | `sk_live_...` |
 | `CORS_ORIGINS` | Yes in production | Comma-separated websites allowed to call the API from a browser: scheme + host (+ port), no path. Outside production it defaults to `http://localhost:5173`. | `https://campusglam.app,https://www.campusglam.app` |
 | `STORAGE_BUCKET` | Yes in production | The S3 bucket that holds service and profile photos. | `campusglam-photos` |
 | `STORAGE_REGION` | Yes in production | The bucket's AWS region. | `us-east-1` |
 | `STORAGE_ENDPOINT` | No (local only) | Address of S3-compatible local storage (SeaweedFS). **Leave unset on AWS.** | `http://localhost:8333` |
 | `STORAGE_PUBLIC_URL` | No | Where browsers load photos from. Defaults to the bucket's own address (`https://<bucket>.s3.<region>.amazonaws.com`). Set it to a CDN like CloudFront later; no data changes needed, because the database stores only keys. | `https://photos.campusglam.app` |
-| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | No (local only) | Keys for local storage. **Don't set them on App Runner:** the server uses the App Runner instance role instead (below). | (local values below) |
+| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | No (local only) | Keys for local storage. **Don't set them on ECS:** the server uses the ECS task role instead (below). | (local values below) |
 
 **SSL for AWS RDS.** RDS certificates are signed by Amazon's own certificate authority, which Node doesn't trust by default. Download Amazon's bundle once into the repo (it only contains public certificates, so it's safe to commit):
 
@@ -295,13 +315,25 @@ curl -o server/certs/rds-global-bundle.pem https://truststore.pki.rds.amazonaws.
 
 Then set `DATABASE_SSL=true` and `DATABASE_SSL_CA_FILE=certs/rds-global-bundle.pem`. Don't switch certificate checking off instead (`rejectUnauthorized: false`). The connection would still be encrypted, but the app would accept *any* server claiming to be the database, including an attacker's.
 
-**App Runner settings.** Set the health check to **HTTP** with path **`/health`**. It needs no login and doesn't touch the database, so a slow database won't get the app restarted.
+### Deploying on Amazon ECS Express Mode (Fargate)
+
+Express Mode creates the load balancer, HTTPS address and scaling for you from a container image. (We don't use App Runner: it's closed to new AWS customers.)
+
+1. **Push the image** to an Amazon ECR repository (ECR's **View push commands** button shows the exact `docker login`, `docker tag` and `docker push` lines). Build with `docker build -t campusglam-server .` from `server/`.
+2. **Create the Express Mode service** with that image URI and:
+   - **Container port:** `8080`.
+   - **Health check path:** `/health`. It needs no login and doesn't touch the database, so a slow database won't get tasks replaced.
+   - **Environment variables:** the [table above](#production-environment-variables). Put `DATABASE_URL` and `CLERK_SECRET_KEY` in AWS Secrets Manager and add them as **secrets** rather than plain values.
+   - **Task execution role:** used by ECS itself to pull the image, write logs and read those secrets.
+   - **Task role:** used by *our code* while it runs. It needs the S3 permissions in [Photo storage on AWS](#photo-storage-on-aws-s3) below, and nothing else.
+3. **Migrations** run automatically each time a task starts. Migrations run before the server listens, so a long migration delays the first passing health check. If several tasks start at once, knex lets only one of them migrate. The others fail with "Migration table is already locked", exit, and ECS starts them again. To avoid that, set `RUN_MIGRATIONS=false` on the service and run migrations as a one-off task (same image, same variables) before each deploy.
+4. RDS must accept connections from the service's security group on port 5432.
 
 ### Photo storage on AWS (S3)
 
 Photos go straight from the browser to S3 using short-lived upload forms our server signs (see [Photo uploads in docs/api.md](docs/api.md#photo-uploads)). Set up the bucket once:
 
-**1. App Runner instance role (no access keys).** Create an IAM role that App Runner can use (trusted entity: `tasks.apprunner.amazonaws.com`) and choose it as the service's **instance role**. The AWS SDK picks up its temporary credentials automatically, so no keys are stored anywhere. Give it only this policy (replace `BUCKET`):
+**1. ECS task role (no access keys).** Create an IAM role that ECS tasks can use (trusted entity: **Elastic Container Service Task**, `ecs-tasks.amazonaws.com`) and choose it as the service's **task role**. This is not the task *execution* role. The AWS SDK picks up the task role's temporary credentials automatically, so no keys are stored anywhere. Give it only this policy (replace `BUCKET`):
 
 ```json
 {
@@ -360,7 +392,7 @@ Anyone can view a photo if they have its URL (URLs contain a random id, so they 
 ]
 ```
 
-**4. App Runner variables:** `STORAGE_BUCKET` and `STORAGE_REGION`. No access keys.
+**4. ECS variables:** `STORAGE_BUCKET` and `STORAGE_REGION`. No access keys.
 
 Uploads that are never confirmed leave a small file behind (at most 5 MB each, and only through 5-minute forms). That's acceptable for now; a cleanup rule can come later.
 
