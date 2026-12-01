@@ -1,11 +1,229 @@
+/* Global base styles and the signed-in app shell (AppLayout). Colors and
+   fonts come from theme.css, which loads first. Every page is dark. */
+
 :root {
-  font-family: system-ui, sans-serif;
-  color-scheme: light dark;
+  --bottom-tabs-height: 3.75rem;
+
+  font-family: var(--font-body);
+  line-height: 1.5;
+  color-scheme: dark; /* dark native controls, scrollbars and pickers */
+  background: var(--ink);
+  color: var(--ivory);
+}
+
+html,
+body {
+  background: var(--ink);
 }
 
 body {
   margin: 0;
+}
+
+a {
+  color: inherit;
+}
+
+/* Form controls and buttons in the signed-in app. :where() keeps these at
+   zero specificity, so any page class (.booking-input, .browse-button, ...)
+   overrides them. Scoped to .app-layout so Clerk's sign-in forms keep their
+   own styles. Dialogs render inside .app-layout, so they get these too. */
+:where(.app-layout)
+  :where(
+    input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"]),
+    select,
+    textarea
+  ) {
+  box-sizing: border-box;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ivory);
+  font: inherit;
+  font-size: 0.9375rem;
+}
+
+:where(.app-layout) :where(textarea) {
+  padding: 10px 12px;
+  resize: vertical;
+}
+
+:where(.app-layout) :where(input, select, textarea)::placeholder {
+  color: var(--placeholder);
+}
+
+:where(.app-layout) :where(input, select, textarea):focus {
+  border-color: var(--gold);
+}
+
+:where(.app-layout) :where(input[type="checkbox"], input[type="radio"]) {
+  accent-color: var(--gold);
+}
+
+:where(.app-layout) :where(button) {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+:where(.app-layout) :where(button:disabled) {
+  cursor: default;
+}
+
+:where(.app-layout)
+  :where(
+    a,
+    button,
+    input,
+    select,
+    textarea,
+    summary,
+    [tabindex]
+  ):focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+
+.page {
+  padding: 1.5rem 1rem 3rem;
+  max-width: 960px;
+  margin: 0 auto;
+}
+
+.loading {
+  padding: 1.5rem 1rem;
+  text-align: center;
+  color: var(--gold);
+}
+
+.error {
+  color: var(--error);
+  padding: 0 1rem;
+  text-align: center;
+}
+
+/* Layout: top bar */
+.app-layout {
+  min-height: 100vh;
+  background: var(--ink);
+  color: var(--ivory);
+  font-family: var(--font-body);
+}
+
+.top-bar {
   display: flex;
-  justify-content: center;
-  padding: 2rem;
+  align-items: center;
+  gap: 1.5rem;
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.logo {
+  font-family: var(--font-display);
+  font-style: italic;
+  font-size: 1.375rem;
+  font-weight: 500;
+  color: var(--gold);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.top-links {
+  display: flex;
+  gap: 1.25rem;
+}
+
+.user-menu {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-width: 0;
+  margin-left: auto;
+  color: var(--stone);
+}
+
+.user-menu-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Clerk's SignOutButton is a plain <button>. */
+.user-menu button {
+  flex: none;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ivory);
+}
+
+.user-menu button:hover {
+  border-color: var(--stone);
+}
+
+.nav-link {
+  color: var(--stone);
+  text-decoration: none;
+}
+
+/* NavLink adds the "active" class to the link for the current page. */
+.nav-link:hover,
+.nav-link.active {
+  color: var(--gold);
+}
+
+/* Layout: bottom tab bar, phones only */
+.bottom-tabs {
+  display: none;
+}
+
+@media (max-width: 640px) {
+  .top-links {
+    display: none;
+  }
+
+  .user-menu-name {
+    display: none;
+  }
+
+  .bottom-tabs {
+    display: flex;
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    z-index: 10;
+    height: var(--bottom-tabs-height);
+    padding-bottom: env(safe-area-inset-bottom);
+    background: var(--ink);
+    border-top: 1px solid var(--line);
+  }
+
+  .bottom-tabs .nav-link {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0 4px;
+    text-align: center;
+    font-size: 0.8125rem;
+    font-weight: 500;
+    line-height: 1.2;
+  }
+
+  /* Gold bar over the active tab. */
+  .bottom-tabs .nav-link.active {
+    box-shadow: inset 0 2px 0 var(--gold);
+  }
+
+  /* Keep page content from hiding behind the tab bar. */
+  .app-layout {
+    padding-bottom: calc(
+      var(--bottom-tabs-height) + env(safe-area-inset-bottom)
+    );
+  }
 }

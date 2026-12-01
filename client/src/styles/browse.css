@@ -1,0 +1,600 @@
+/* Campus Glam browse feed (/browse). Colors and fonts come from theme.css. */
+
+/* Browse gets a wider content area than other pages. */
+body:has(.browse) .page {
+  max-width: 1200px;
+}
+
+/* Page */
+.browse {
+  color-scheme: dark; /* dark native controls (select menu, scrollbars) */
+  color: var(--ivory);
+  font-family: var(--font-body);
+  line-height: 1.5;
+}
+
+.browse-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.browse-header {
+  margin-bottom: 24px;
+}
+
+.browse-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-weight: 500;
+  font-size: 3rem;
+  line-height: 1.1;
+  color: var(--ivory);
+}
+
+.browse-subtitle {
+  margin: 8px 0 0;
+  color: var(--stone);
+}
+
+/* Shared focus ring */
+.browse button:focus-visible,
+.browse-search-input:focus-visible,
+.browse-select:focus-visible,
+.browse-service-find:focus-visible,
+.browse-price-input:focus-visible,
+.browse-card:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+
+/* Search */
+.browse-search {
+  margin-bottom: 24px;
+}
+
+.browse-search-field {
+  position: relative;
+}
+
+.browse-search-input {
+  box-sizing: border-box;
+  width: 100%;
+  height: 52px;
+  padding: 0 52px 0 18px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--ivory);
+  font: inherit;
+  font-size: 1.0625rem;
+}
+
+.browse-search-input::placeholder {
+  color: var(--placeholder);
+}
+
+.browse-search-input:focus {
+  border-color: var(--gold);
+}
+
+/* We draw our own clear button. */
+.browse-search-input::-webkit-search-cancel-button {
+  appearance: none;
+}
+
+.browse-search-clear {
+  position: absolute;
+  top: 50%;
+  right: 8px;
+  transform: translateY(-50%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--stone);
+  font-size: 1.5rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.browse-search-clear:hover {
+  color: var(--ivory);
+}
+
+.browse-search-hint {
+  margin: 8px 0 0;
+  font-size: 0.875rem;
+  color: var(--stone);
+}
+
+/* Layout: sidebar + results */
+.browse-layout {
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr);
+  gap: 32px;
+  align-items: start;
+}
+
+/* Filters */
+.browse-filters-toggle {
+  display: none;
+}
+
+.browse-filters {
+  position: sticky;
+  top: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.browse-filter-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.browse-fieldset {
+  margin: 0;
+  padding: 0;
+  border: none;
+  min-width: 0;
+}
+
+.browse-filter-label {
+  padding: 0;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--stone);
+}
+
+/* The native arrow ignores padding in some browsers (Safari), so draw our
+   own chevron and leave room for it on the right. */
+.browse-select {
+  height: 44px;
+  padding: 0 40px 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background-color: var(--ink);
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--stone) 50%),
+    linear-gradient(135deg, var(--stone) 50%, transparent 50%);
+  background-position:
+    calc(100% - 21px) 50%,
+    calc(100% - 16px) 50%;
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
+  color: var(--ivory);
+  font: inherit;
+  appearance: none;
+  cursor: pointer;
+}
+
+/* Service: "Find a service" box + category chips */
+.browse-service-find {
+  box-sizing: border-box;
+  /* Extra space (on top of the group's 8px gap) before the chips. */
+  margin-bottom: 12px;
+  width: 100%;
+  height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--ink);
+  color: var(--ivory);
+  font: inherit;
+  font-size: 0.9375rem;
+}
+
+.browse-service-find::placeholder {
+  color: var(--placeholder);
+}
+
+.browse-service-find:focus {
+  border-color: var(--gold);
+}
+
+/* Toggle chips (Service and Rating). Selected chips are gold. */
+.browse-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.browse-option {
+  min-height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ivory);
+  font: inherit;
+  font-size: 0.9375rem;
+  cursor: pointer;
+}
+
+.browse-option:hover {
+  border-color: var(--stone);
+}
+
+.browse-option[aria-pressed="true"] {
+  border-color: var(--gold);
+  background: var(--gold);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.browse-filter-note {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--stone);
+}
+
+/* Price: Min – Max boxes */
+.browse-price-range {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.browse-price-field {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.browse-price-label {
+  font-size: 0.8125rem;
+  color: var(--stone);
+}
+
+.browse-price-input-wrap {
+  position: relative;
+}
+
+.browse-price-currency {
+  position: absolute;
+  top: 50%;
+  left: 10px;
+  transform: translateY(-50%);
+  color: var(--stone);
+  pointer-events: none;
+}
+
+.browse-price-input {
+  box-sizing: border-box;
+  width: 100%;
+  height: 44px;
+  padding: 0 10px 0 22px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--ink);
+  color: var(--ivory);
+  font: inherit;
+}
+
+.browse-price-input::placeholder {
+  color: var(--placeholder);
+}
+
+.browse-price-input:focus {
+  border-color: var(--gold);
+}
+
+.browse-price-separator {
+  height: 44px;
+  line-height: 44px;
+  color: var(--stone);
+}
+
+.browse-price-hint {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--stone);
+}
+
+.browse-price-reset {
+  font-size: 0.875rem;
+}
+
+.browse-clear-filters {
+  align-self: flex-start;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--gold);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.browse-clear-filters:hover:not(:disabled) {
+  text-decoration: underline;
+}
+
+.browse-clear-filters:disabled {
+  color: var(--placeholder);
+  cursor: default;
+}
+
+/* Results grid */
+.browse-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 30px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.browse-grid > li {
+  display: flex;
+}
+
+/* Card */
+.browse-card {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--ivory);
+  text-decoration: none;
+  transition: border-color 0.15s ease;
+}
+
+.browse-card:hover {
+  border-color: var(--gold-pressed);
+}
+
+.browse-card-media {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 4 / 3;
+  background: var(--ink);
+  border-bottom: 1px solid var(--line);
+}
+
+.browse-card-photo {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.browse-monogram {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 96px;
+  height: 96px;
+  border: 1px solid var(--gold);
+  border-radius: 50%;
+  font-family: var(--font-display);
+  font-size: 2.5rem;
+  font-weight: 500;
+  color: var(--gold);
+}
+
+.browse-badge {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--gold);
+  color: var(--ink);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.browse-card-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  padding: 16px 10px;
+}
+
+.browse-card-name {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.5rem;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--ivory);
+}
+
+.browse-card-area,
+.browse-card-rating {
+  margin: 0;
+  font-size: 0.9375rem;
+  color: var(--stone);
+}
+
+.browse-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.browse-chip {
+  padding: 2px 10px;
+  border: 1px solid color-mix(in srgb, var(--gold) 45%, transparent);
+  border-radius: 999px;
+  font-size: 0.8125rem;
+  color: var(--champagne);
+}
+
+/* "+4": the count of categories not shown. Muted, outline only. */
+.browse-chip--more {
+  background: transparent;
+  color: var(--stone);
+}
+
+.browse-card-price {
+  margin: auto 0 0;
+  padding-top: 12px;
+  font-weight: 600;
+  color: var(--gold);
+}
+
+/* Loading placeholders */
+.browse-card--skeleton .browse-card-body {
+  gap: 10px;
+}
+
+.browse-skeleton-line {
+  height: 14px;
+  border-radius: 4px;
+  background: var(--line);
+  animation: browse-pulse 1.2s ease-in-out infinite;
+}
+
+.browse-skeleton-line--short {
+  width: 60%;
+}
+
+@keyframes browse-pulse {
+  50% {
+    opacity: 0.5;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .browse-skeleton-line {
+    animation: none;
+  }
+}
+
+/* Empty, error and load-more */
+.browse-message {
+  padding: 48px 24px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  text-align: center;
+  color: var(--stone);
+}
+
+.browse-message p {
+  margin: 0 0 16px;
+}
+
+.browse-message p:last-child {
+  margin-bottom: 0;
+}
+
+.browse-button {
+  min-height: 44px;
+  padding: 0 24px;
+  border: 1px solid var(--gold);
+  border-radius: 10px;
+  background: var(--gold);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.browse-button:hover:not(:disabled) {
+  border-color: var(--gold-pressed);
+  background: var(--gold-pressed);
+}
+
+.browse-button:disabled {
+  border-color: var(--gold-pressed);
+  background: var(--gold-pressed);
+  cursor: default;
+}
+
+.browse-load-more {
+  display: flex;
+  justify-content: center;
+  margin-top: 32px;
+}
+
+.browse-load-error {
+  margin: 24px 0 0;
+  text-align: center;
+  color: var(--error);
+}
+
+/* Below 900px: filters fold behind a button, grid drops to 2 columns. */
+@media (max-width: 899px) {
+  .browse-title {
+    font-size: 2.25rem;
+  }
+
+  .browse-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
+  }
+
+  .browse-filters-toggle {
+    display: inline-flex;
+    align-items: center;
+    min-height: 40px;
+    margin-bottom: 16px;
+    padding: 0 16px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: transparent;
+    color: var(--ivory);
+    font: inherit;
+    font-weight: 500;
+    cursor: pointer;
+  }
+
+  .browse-filters-toggle[aria-expanded="true"] {
+    border-color: var(--gold);
+    color: var(--gold);
+  }
+
+  .browse-filters {
+    position: static;
+    display: none;
+  }
+
+  .browse-filters--open {
+    display: flex;
+  }
+
+  .browse-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 26px;
+  }
+}
+
+/* Phones: one column. */
+@media (max-width: 599px) {
+  .browse-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

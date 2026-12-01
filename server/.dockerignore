@@ -1,0 +1,28 @@
+# Keeps these out of the Docker build entirely (they're never even sent to
+# Docker), so secrets and local junk can't end up in an image.
+
+# Installed and built inside the image instead
+node_modules
+dist
+
+# Secrets: environment variables are set on ECS, never baked into an image
+.env
+.env.*
+
+# Logs and editor/OS files
+*.log
+npm-debug.log*
+.vscode
+.idea
+.DS_Store
+Thumbs.db
+coverage
+
+# Not needed to build or run the server
+scripts
+eslint.config.mjs
+.prettierrc.json
+.prettierignore
+Dockerfile
+.dockerignore
+.gitattributes

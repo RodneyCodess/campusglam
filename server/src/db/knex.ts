@@ -1,4 +1,4 @@
 import knex from "knex";
-import knexConfig from "../../knexfile";
+import knexConfig from "./knexConfig";
 
 export const db = knex(knexConfig);

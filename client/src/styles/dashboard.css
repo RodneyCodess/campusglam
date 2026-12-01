@@ -1,0 +1,517 @@
+/* Provider dashboard (/dashboard). Colors and fonts come from theme.css. */
+
+body:has(.dash) .page {
+  max-width: 1040px;
+}
+
+.dash {
+  color: var(--ivory);
+  line-height: 1.5;
+}
+
+.dash-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.dash-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 8px 24px;
+  margin-bottom: 24px;
+}
+
+.dash-eyebrow {
+  margin: 0;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--gold);
+}
+
+.dash-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-weight: 500;
+  font-size: 2.75rem;
+  line-height: 1.1;
+  overflow-wrap: anywhere;
+}
+
+.dash-link {
+  color: var(--gold);
+  text-decoration: none;
+}
+
+.dash-link:hover {
+  color: var(--champagne);
+  text-decoration: underline;
+}
+
+/* Checklist */
+.dash-checklist {
+  margin-bottom: 28px;
+  padding: 20px 22px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.dash-checklist-title {
+  margin: 0 0 14px;
+  font-family: var(--font-display);
+  font-weight: 500;
+  font-size: 1.5rem;
+  line-height: 1.2;
+}
+
+.dash-checklist-items {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dash-check {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--gold-pressed);
+  border-radius: 10px;
+}
+
+.dash-check--done {
+  border-color: var(--line);
+}
+
+.dash-check-mark {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--champagne);
+  color: var(--ink);
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+
+.dash-check--done .dash-check-mark {
+  background: var(--gold);
+}
+
+.dash-check-text {
+  display: flex;
+  flex: 1 1 120px;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.dash-check-label {
+  font-weight: 600;
+}
+
+.dash-check-todo {
+  font-size: 0.875rem;
+  color: var(--stone);
+}
+
+.dash-check-go,
+.dash-inline-button {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--gold);
+  font-weight: 500;
+}
+
+.dash-check-go {
+  min-height: 32px;
+}
+
+.dash-check-go:hover,
+.dash-inline-button:hover {
+  color: var(--champagne);
+  text-decoration: underline;
+}
+
+.dash-check-paused {
+  margin: 14px 0 0;
+  color: var(--champagne);
+}
+
+/* Tabs */
+.dash-tabs {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 24px;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--line);
+  scrollbar-width: none;
+}
+
+.dash-tab {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 0 16px;
+  border: none;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--stone);
+  font-weight: 500;
+}
+
+.dash-tab:hover {
+  color: var(--ivory);
+}
+
+.dash-tab[aria-selected="true"] {
+  border-bottom-color: var(--gold);
+  color: var(--gold);
+}
+
+.dash-tab:focus-visible {
+  outline-offset: -2px;
+}
+
+.dash-tab-count {
+  min-width: 22px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--gold);
+  color: var(--ink);
+  font-size: 0.75rem;
+  font-weight: 700;
+  line-height: 22px;
+  text-align: center;
+}
+
+.dash-panel:focus-visible {
+  outline: none;
+}
+
+.dash-panel-title {
+  margin: 0 0 18px;
+  font-family: var(--font-display);
+  font-weight: 500;
+  font-size: 2rem;
+  line-height: 1.1;
+}
+
+.dash-empty {
+  margin: 0;
+  padding: 36px 24px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  text-align: center;
+  color: var(--stone);
+}
+
+/* Appointment cards */
+.dash-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dash-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px 24px;
+  padding: 20px 22px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.dash-card-main {
+  flex: 1 1 320px;
+  min-width: 0;
+}
+
+.dash-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.dash-status {
+  padding: 2px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--stone);
+}
+
+.dash-status--requested {
+  border-color: var(--gold-pressed);
+  color: var(--champagne);
+}
+
+.dash-status--confirmed {
+  border-color: var(--gold);
+  background: var(--gold);
+  color: var(--ink);
+}
+
+.dash-status--completed {
+  color: var(--ivory);
+}
+
+.dash-price {
+  font-weight: 600;
+  color: var(--gold);
+}
+
+.dash-card-title {
+  margin: 10px 0 0;
+  font-family: var(--font-display);
+  font-weight: 500;
+  font-size: 1.5rem;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.dash-card-client {
+  margin: 2px 0 0;
+  font-weight: 500;
+}
+
+.dash-card-when {
+  margin: 8px 0 0;
+  font-weight: 500;
+}
+
+.dash-card-where,
+.dash-card-notes {
+  margin: 2px 0 0;
+  color: var(--stone);
+  overflow-wrap: anywhere;
+}
+
+.dash-card-notes {
+  white-space: pre-line;
+}
+
+.dash-card-notes-label {
+  color: var(--ivory);
+}
+
+.dash-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.dash-card-note {
+  margin: 0;
+  color: var(--stone);
+  font-size: 0.875rem;
+}
+
+.dash-card-error {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+/* Messages and buttons */
+.dash-message {
+  padding: 48px 24px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  text-align: center;
+  color: var(--stone);
+}
+
+.dash-message p {
+  margin: 0 0 16px;
+}
+
+.dash-error {
+  margin: 12px 0 0;
+  color: var(--error);
+}
+
+.dash-notice {
+  margin: 0 0 16px;
+  color: var(--champagne);
+}
+
+.dash-notice:empty {
+  margin: 0;
+}
+
+.dash-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 22px;
+  border: 1px solid var(--gold);
+  border-radius: 10px;
+  background: var(--gold);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.dash-button:hover:not(:disabled) {
+  border-color: var(--gold-pressed);
+  background: var(--gold-pressed);
+}
+
+.dash-button:disabled {
+  opacity: 0.7;
+}
+
+.dash-button--outline {
+  background: transparent;
+  color: var(--gold);
+}
+
+.dash-button--outline:hover:not(:disabled) {
+  border-color: var(--champagne);
+  background: transparent;
+  color: var(--champagne);
+}
+
+.dash-load-more {
+  display: flex;
+  justify-content: center;
+  margin-top: 24px;
+}
+
+/* Accepting bookings switch */
+.dash-switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 8px;
+  padding: 18px 20px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.dash-switch-label {
+  margin: 0;
+  font-weight: 600;
+}
+
+.dash-switch-help {
+  margin: 2px 0 0;
+  font-size: 0.9375rem;
+  color: var(--stone);
+}
+
+.dash-switch {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 0 4px;
+  border: none;
+  background: none;
+  color: var(--stone);
+  font-weight: 600;
+}
+
+.dash-switch-track {
+  position: relative;
+  width: 52px;
+  height: 30px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--ink);
+  transition: background 0.15s ease;
+}
+
+.dash-switch-thumb {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--stone);
+  transition: transform 0.15s ease;
+}
+
+.dash-switch[aria-checked="true"] {
+  color: var(--gold);
+}
+
+.dash-switch[aria-checked="true"] .dash-switch-track {
+  border-color: var(--gold);
+  background: var(--gold);
+}
+
+.dash-switch[aria-checked="true"] .dash-switch-thumb {
+  background: var(--ink);
+  transform: translateX(22px);
+}
+
+.dash-switch:disabled {
+  opacity: 0.7;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dash-switch-track,
+  .dash-switch-thumb {
+    transition: none;
+  }
+}
+
+@media (max-width: 799px) {
+  .dash-checklist-items {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 599px) {
+  .dash-title {
+    font-size: 2.125rem;
+  }
+
+  .dash-checklist,
+  .dash-card {
+    padding: 16px;
+  }
+
+  .dash-card-actions,
+  .dash-card-actions .dash-button {
+    width: 100%;
+  }
+
+  .dash-card-actions .dash-button {
+    flex: 1;
+  }
+}
