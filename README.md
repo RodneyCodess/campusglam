@@ -1,6 +1,6 @@
-# Beauty Glam
+# Campus Glam
 
-Beauty Glam is a marketplace built for students to discover and offer beauty services on campus — hair, nails, lashes, makeup, and more — all in one place instead of scattered across Instagram DMs and word of mouth.
+Campus Glam is a marketplace built for students to discover and offer beauty services on campus — hair, nails, lashes, makeup, and more — all in one place instead of scattered across Instagram DMs and word of mouth.
 
 This repo is a monorepo with two apps:
 
