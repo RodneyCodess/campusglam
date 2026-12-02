@@ -78,8 +78,8 @@ export async function updateOwnedService(
   return service;
 }
 
-// Active services from providers who are bookable right now: not rejected
-// and accepting bookings. Newest first.
+// Active services from providers who are bookable right now: not rejected,
+// accepting bookings, and not paused or closed. Newest first.
 export async function listPublicServices({
   category,
   max_price,
@@ -92,6 +92,8 @@ export async function listPublicServices({
     .where("services.is_active", true)
     .whereNot("provider_profiles.verification_status", "rejected")
     .where("provider_profiles.is_accepting_bookings", true)
+    .where("provider_profiles.is_paused", false)
+    .whereNull("provider_profiles.closed_at")
     .select(
       "services.id",
       "services.category",

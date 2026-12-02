@@ -1,11 +1,27 @@
+import type { Contact, ContactType } from "../lib/contact";
+import type { PaymentMethod, PaymentType } from "../lib/paymentRules";
+
 // Must match CAMPUS_AREAS in server/src/validation/providers.ts.
-export const CAMPUS_AREAS = ["north_campus", "south_campus"] as const;
+export const CAMPUS_AREAS = [
+  "north_campus",
+  "south_campus",
+  "both_campuses",
+] as const;
 
 export type CampusArea = (typeof CAMPUS_AREAS)[number];
 
+// How an area is shown on cards and the provider page.
 export const CAMPUS_AREA_LABELS: Record<CampusArea, string> = {
   north_campus: "North Campus",
   south_campus: "South Campus",
+  both_campuses: "North and South Campus",
+};
+
+// The provider's own choice (the pills in the profile form).
+export const CAMPUS_AREA_CHOICES: Record<CampusArea, string> = {
+  north_campus: "North Campus",
+  south_campus: "South Campus",
+  both_campuses: "Both (I travel)",
 };
 
 // One provider in the GET /api/providers feed. See docs/api.md.
@@ -19,6 +35,18 @@ export interface ProviderListItem {
   verification_status: "pending" | "verified";
   is_accepting_bookings: boolean;
   campus_area: CampusArea | null;
+  // Either one: show the profile, but no Book buttons. The feed never
+  // lists paused or closed providers.
+  is_paused: boolean;
+  is_closed: boolean;
+  // Which kinds of contact they listed, never the values (e.g.
+  // ["instagram"]). Their UB email is always shared too.
+  contact_types: ContactType[];
+  // Which payment methods they accept, never the handles, e.g.
+  // ["cash", "venmo"]. Show with describePaymentTypes.
+  payment_types: PaymentType[];
+  // Only when they made it public; null otherwise.
+  work_address: string | null;
   created_at: string;
   rating_avg: number | null; // null when there are no reviews
   review_count: number;
@@ -95,11 +123,23 @@ export interface ProviderReviewsResponse {
 }
 
 // GET /api/providers/me: the signed-in user's own profile (no services).
+// payment_methods (with handles) is private: public responses only have
+// payment_types.
 export interface MyProviderProfile extends Omit<
   ProviderProfile,
-  "full_name" | "services"
+  "full_name" | "services" | "is_closed" | "contact_types" | "payment_types"
 > {
   user_id: number;
+  // How clients pay, with handles. Private: clients get the handles on
+  // confirmed bookings; the public profile only shows the types.
+  payment_methods: PaymentMethod[];
+  is_paused: boolean; // hidden from the feed, no new bookings
+  closed_at: string | null; // set when the business was shut down
+  // Private: clients get these (plus the UB email) after you accept.
+  contact_methods: Contact[];
+  // Always the real value here, public or not.
+  work_address: string | null;
+  is_address_public: boolean;
 }
 
 // One bookable start time from GET /api/providers/:id/slots. All times are
@@ -137,6 +177,11 @@ export interface CreateAppointmentInput {
   location_type: LocationType;
   location_details?: string; // up to 200 characters
   client_notes?: string; // up to 500 characters
+  // Optional: how the provider can reach you (up to 3, same rules as a
+  // provider's contact_methods). They always get your UB email.
+  client_contact_methods?: Contact[];
+  // Also save the same list as your account's contacts.
+  save_contact?: boolean;
 }
 
 // An appointment as the server returns it (201 from POST /api/appointments).
@@ -153,6 +198,11 @@ export interface Appointment {
   location_details: string | null;
   client_notes: string | null;
   is_paid: boolean;
+  cancel_reason: string | null;
+  // The contacts you gave when booking (a copy), [] for none.
+  client_contact_methods: Contact[];
+  // Who marked it completed.
+  completed_by?: "client" | "provider" | null;
   created_at: string;
 }
 
@@ -189,6 +239,12 @@ export interface ProviderInput {
   instagram_handle?: string | null;
   campus_area?: CampusArea | null;
   is_accepting_bookings?: boolean;
+  payment_methods?: PaymentMethod[]; // checked with lib/paymentRules.ts
+  is_paused?: boolean; // PATCH only
+  // Up to 3. Checked with the shared rules in lib/contact.ts.
+  contact_methods?: Contact[];
+  work_address?: string | null; // up to 200 characters
+  is_address_public?: boolean;
 }
 
 // One weekly hours block. day_of_week: 0 = Sunday ... 6 = Saturday. Times
@@ -215,18 +271,45 @@ interface AppointmentListBase {
   location_type: LocationType;
   location_details: string | null;
   client_notes: string | null;
+  // Why the system cancelled it ("Provider closed their business",
+  // "Account deleted"); null otherwise.
+  cancel_reason: string | null;
   created_at: string;
   service: { id: number; title: string; category: string };
 }
 
 // One of your bookings as a client.
+// A deleted account comes back as full_name "Deleted user", is_deleted true.
 export interface MyAppointment extends AppointmentListBase {
-  provider: { id: number; full_name: string; business_name: string | null };
+  provider: {
+    id: number;
+    full_name: string;
+    business_name: string | null;
+    is_deleted: boolean;
+  };
+  // How to pay the provider, with handles. null unless status is
+  // confirmed; [] when they listed none.
+  provider_payment_methods: PaymentMethod[] | null;
+  // How to reach the provider. null unless status is confirmed.
+  provider_contact: ProviderContact | null;
 }
 
-// One of your appointments as a provider. Only the client's name is shared.
+export interface ProviderContact {
+  email: string;
+  contacts: Contact[];
+  work_address: string | null; // even when it isn't public
+}
+
+// One of your appointments as a provider.
 export interface IncomingAppointment extends AppointmentListBase {
-  client: { full_name: string };
+  client: {
+    full_name: string; // "Deleted user" for a deleted account
+    is_deleted: boolean;
+    email: string | null; // their UB email; null if deleted
+    contacts: Contact[]; // what they gave when booking; [] for none
+    // Only on open requests and upcoming bookings; null otherwise.
+    photo_url: string | null;
+  };
 }
 
 export interface AppointmentListResponse<T> {

@@ -105,7 +105,7 @@
 }
 
 .provider-full-name {
-  margin: 4px 0 0;
+  margin: 10px 0 0;
   font-size: 1.0625rem;
   color: var(--ivory);
 }
@@ -180,17 +180,40 @@
   white-space: pre-line;
 }
 
-/* Less space between the bio and the divider line after it. The space below
-   the line (the section's padding-top) stays the same as other sections. */
-.provider-bio + .provider-section {
-  margin-top: 22px;
+/* Where they work, only when public. Plain text, shown once. */
+.provider-address {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 20px 0 0;
+  color: var(--ivory);
+  overflow-wrap: anywhere;
 }
 
-/* Sections */
+.provider-address-label {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  line-height: 1.85;
+  color: var(--gold);
+}
+
+.provider-bio + .provider-address {
+  margin-top: 16px;
+}
+
+/* Address then "Accepts": one short list of facts. */
+.provider-address + .provider-address {
+  margin-top: 8px;
+}
+
+/* Services and Reviews each start with a thin gold line across the
+   content column, 24px of space above and below it. */
 .provider-section {
-  margin-top: 48px;
-  padding-top: 32px;
-  border-top: 1px solid var(--line);
+  margin-top: 24px;
+  padding-top: 24px;
+  border-top: 1px solid color-mix(in srgb, var(--gold) 45%, transparent);
 }
 
 .provider-section-title {
@@ -321,6 +344,13 @@
   color: var(--stone);
 }
 
+/* Muted line under the Services heading (which has 20px below it). */
+.provider-payment-note {
+  margin: -12px 0 20px;
+  font-size: 0.9375rem;
+  color: var(--stone);
+}
+
 /* Sits close under the Services heading (which has 20px below it). */
 .provider-own-note {
   margin: -12px 0 16px;
@@ -343,26 +373,6 @@
 }
 
 /* Reviews */
-.provider-rating-summary {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 12px;
-  margin: 0 0 20px;
-}
-
-.provider-rating-number {
-  font-family: var(--font-display);
-  font-weight: 500;
-  font-size: 2rem;
-  line-height: 1;
-  color: var(--ivory);
-}
-
-.provider-rating-count {
-  color: var(--stone);
-}
-
 .provider-stars {
   color: var(--gold);
   letter-spacing: 0.1em;
@@ -380,8 +390,15 @@
 }
 
 .provider-review {
-  padding: 18px 0;
+  padding: 20px 0;
+}
+
+.provider-review + .provider-review {
   border-top: 1px solid var(--line);
+}
+
+.provider-review:first-child {
+  padding-top: 0;
 }
 
 .provider-review-head {
@@ -497,11 +514,6 @@
 
   .provider-name {
     font-size: 2.125rem;
-  }
-
-  .provider-section {
-    margin-top: 36px;
-    padding-top: 24px;
   }
 
   .provider-service {

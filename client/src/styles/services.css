@@ -34,11 +34,6 @@
   border: 0;
 }
 
-.svc-empty {
-  margin: 0 0 20px;
-  color: var(--stone);
-}
-
 /* Category sections */
 .svc-section + .svc-section {
   margin-top: 28px;

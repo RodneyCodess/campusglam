@@ -12,6 +12,32 @@ export const PHOTO_UPLOADS_UNAVAILABLE = "Photo uploads aren't available yet.";
 export const PHOTO_ACCEPT =
   "image/jpeg,image/png,image/webp,image/heic,image/heif";
 
+// Profile photos: how wide they're stored, and the endpoints for steps 1
+// and 3 (docs/api.md, "Profile photo").
+export const PROFILE_PHOTO_MAX_WIDTH = 800;
+export const PROFILE_PHOTO_PATHS = {
+  uploadPath: "/api/providers/me/photo/upload",
+  confirmPath: "/api/providers/me/photo",
+};
+
+// A quick check on the chosen file, before trying to read it. Some phones
+// give HEIC photos no type at all; those are left to preparePhoto, which
+// fails with a clear message if the browser can't read them.
+export function photoTypeError(file: File): string | null {
+  if (file.type === "" || PHOTO_ACCEPT.split(",").includes(file.type)) {
+    return null;
+  }
+  return "That file type isn't supported. Choose a JPEG, PNG or WebP photo.";
+}
+
+// The 5 MB rule applies to the photo we upload (after preparePhoto), the
+// same as on the server.
+export function checkPhotoSize(photo: Blob): void {
+  if (photo.size > MAX_BYTES) {
+    throw new Error("Photo must be 5 MB or smaller.");
+  }
+}
+
 // Returns a new JPEG with no metadata (no EXIF, so no GPS location), at most
 // `maxWidth` pixels wide. Never upload the original file: photos are public
 // and skip our server.
@@ -50,26 +76,32 @@ export async function preparePhoto(
   );
 }
 
-// Runs all three steps and returns the server's answer to step 3.
+interface UploadPaths {
+  uploadPath: string;
+  confirmPath: string;
+}
+
+// Prepares the file (no metadata), then runs all three steps and returns
+// the server's answer to step 3.
 //   uploadPath:  step 1, e.g. /api/services/3/images/upload
 //   confirmPath: step 3, e.g. /api/services/3/images
 export async function uploadPhoto<T>(
   api: Api,
   file: File,
-  {
-    uploadPath,
-    confirmPath,
-    maxWidth,
-  }: {
-    uploadPath: string;
-    confirmPath: string;
-    maxWidth: number;
-  },
+  { maxWidth, ...paths }: UploadPaths & { maxWidth: number },
 ): Promise<T> {
   const photo = await preparePhoto(file, maxWidth);
-  if (photo.size > MAX_BYTES) {
-    throw new Error("Photo must be 5 MB or smaller.");
-  }
+  return uploadPreparedPhoto<T>(api, photo, paths);
+}
+
+// The three steps for a photo that already went through preparePhoto. Only
+// ever pass preparePhoto's result here, never an original file.
+export async function uploadPreparedPhoto<T>(
+  api: Api,
+  photo: Blob,
+  { uploadPath, confirmPath }: UploadPaths,
+): Promise<T> {
+  checkPhotoSize(photo);
 
   // 1. Ask our server for a signed upload form.
   const { upload, key } = await api<PhotoUpload>(uploadPath, {

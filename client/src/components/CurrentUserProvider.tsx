@@ -65,6 +65,9 @@ export default function CurrentUserProvider({
           // Navigate again after sign-out so nothing else (like RequireAuth
           // redirecting signed-out users) can replace this URL.
           navigate(NOT_BUFFALO_SIGN_IN_URL, { replace: true });
+        } else if (err instanceof ApiError && err.status === 410) {
+          // Deleted, but the server couldn't finish removing the login.
+          setError("This account was deleted. Open Account to finish.");
         } else if (err instanceof ApiError) {
           setError(err.message);
         } else {
@@ -101,9 +104,11 @@ export default function CurrentUserProvider({
   // has either produced a user or failed with an error.
   const loading = !isLoaded || (!!isSignedIn && user === null && !error);
 
+  const replaceUser = useCallback((next: User) => setUser(next), []);
+
   const value = useMemo(
-    () => ({ user, loading, error, refresh }),
-    [user, loading, error, refresh],
+    () => ({ user, loading, error, refresh, replaceUser }),
+    [user, loading, error, refresh, replaceUser],
   );
 
   return (

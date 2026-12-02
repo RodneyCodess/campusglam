@@ -17,6 +17,11 @@ export default function RequireProvider() {
     return null;
   }
 
+  // Shut down: the Account page has the reopen box.
+  if (user.business_closed) {
+    return <Navigate to="/account" replace />;
+  }
+
   if (!user.is_provider) {
     return <Navigate to="/become-a-provider" replace />;
   }

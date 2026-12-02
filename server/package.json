@@ -16,7 +16,8 @@
     "migrate:rollback": "knex migrate:rollback",
     "migrate:make": "knex migrate:make",
     "seed:dev": "tsx scripts/seed-dev.ts",
-    "db:clear": "tsx scripts/clear-dev.ts"
+    "db:clear": "tsx scripts/clear-dev.ts",
+    "purge:closed": "tsx scripts/purge-closed.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1179.0",

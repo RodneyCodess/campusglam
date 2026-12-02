@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
-// Photo rules shared by service photos and provider profile photos.
+// Photo rules shared by service photos, provider profile photos and
+// account photos.
 
 // Allowed types and the file extension each one is stored with.
 export const PHOTO_TYPES = {
@@ -28,6 +29,10 @@ export function servicePhotoPrefix(serviceId: number) {
 
 export function providerPhotoPrefix(providerId: number) {
   return `providers/${providerId}/`;
+}
+
+export function userPhotoPrefix(userId: number) {
+  return `users/${userId}/`;
 }
 
 // A fresh key like "services/12/3f2a...c1.jpg". The random part means

@@ -82,8 +82,8 @@ export default function ServicesManager({
       replace({ ...updated, images: service.images });
       setNotice(
         isActive
-          ? `${service.title} is showing on your profile again.`
-          : `${service.title} is hidden from your profile.`,
+          ? `${service.title} is visible again.`
+          : `${service.title} is hidden.`,
       );
     } catch (err) {
       setRowError({ id: service.id, text: errorMessage(err) });
@@ -95,7 +95,7 @@ export default function ServicesManager({
   async function confirmDelete(service: MyService) {
     const updated = await deleteService(api, service.id);
     replace({ ...updated, images: service.images });
-    setNotice(`${service.title} was deleted from your profile.`);
+    setNotice(`${service.title} was deleted.`);
   }
 
   return (
@@ -103,12 +103,6 @@ export default function ServicesManager({
       <p className="svc-notice" role="status">
         {notice}
       </p>
-
-      {groups.length === 0 && (
-        <p className="svc-empty">
-          No services yet. Pick a category to add your first one.
-        </p>
-      )}
 
       {groups.map((group) => {
         const headingId = `svc-category-${group.category}`;
@@ -294,10 +288,7 @@ export default function ServicesManager({
             deleteOpener.current?.focus();
           }}
         >
-          <p>
-            It comes off your profile and can't be booked. Past bookings aren't
-            affected.
-          </p>
+          <p>It won't show on your profile. Past bookings stay.</p>
         </ConfirmDialog>
       )}
     </div>

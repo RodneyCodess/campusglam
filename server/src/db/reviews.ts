@@ -1,4 +1,5 @@
-import { reviewerDisplayName } from "../lib/names";
+import { DELETED_USER_NAME, reviewerDisplayName } from "../lib/names";
+import { providerGoneSql, providerNameSql } from "../lib/retention";
 import { db } from "./knex";
 
 export interface Review {
@@ -54,13 +55,32 @@ export function toRatingAvg(value: string | number | null): number | null {
 }
 
 // The appointment if this user is its client.
+// provider_deleted: the provider deleted their account, or their business
+// passed its reopen window.
 export function findClientAppointment(
   appointmentId: number,
   clientId: number,
-): Promise<{ id: number; status: string } | undefined> {
+): Promise<
+  { id: number; status: string; provider_deleted: boolean } | undefined
+> {
   return db("appointments")
-    .where({ id: appointmentId, client_id: clientId })
-    .first("id", "status");
+    .join(
+      "provider_profiles",
+      "provider_profiles.id",
+      "appointments.provider_id",
+    )
+    .join("users", "users.id", "provider_profiles.user_id")
+    .where({
+      "appointments.id": appointmentId,
+      "appointments.client_id": clientId,
+    })
+    .first(
+      "appointments.id",
+      "appointments.status",
+      db.raw(
+        `${providerGoneSql("users", "provider_profiles")} AS provider_deleted`,
+      ),
+    );
 }
 
 // The `comments` column is exposed as `comment` in the API.
@@ -107,6 +127,7 @@ export async function listProviderReviews(
       "reviews.comments",
       "reviews.created_at",
       "clients.full_name as client_full_name",
+      "clients.deleted_at as client_deleted_at",
     );
 
   return rows.map((row) => ({
@@ -114,7 +135,9 @@ export async function listProviderReviews(
     rating: row.rating,
     comment: row.comments,
     created_at: row.created_at,
-    reviewer_name: reviewerDisplayName(row.client_full_name),
+    reviewer_name: row.client_deleted_at
+      ? DELETED_USER_NAME
+      : reviewerDisplayName(row.client_full_name),
   }));
 }
 
@@ -153,7 +176,12 @@ export async function listClientReviews(
       "services.id as service_id",
       "services.title as service_title",
       "provider_profiles.id as provider_id",
-      "provider_users.full_name as provider_full_name",
+      db.raw(
+        `${providerNameSql("provider_users", "provider_profiles")} AS provider_full_name`,
+      ),
+      db.raw(
+        `${providerGoneSql("provider_users", "provider_profiles")} AS provider_gone`,
+      ),
       "provider_profiles.business_name as provider_business_name",
     );
 
@@ -164,10 +192,16 @@ export async function listClientReviews(
     comment: row.comments,
     created_at: row.created_at,
     service: { id: row.service_id, title: row.service_title },
-    provider: {
-      id: row.provider_id,
-      full_name: row.provider_full_name,
-      business_name: row.provider_business_name,
-    },
+    provider: row.provider_gone
+      ? {
+          id: row.provider_id,
+          full_name: row.provider_full_name,
+          business_name: null,
+        }
+      : {
+          id: row.provider_id,
+          full_name: row.provider_full_name,
+          business_name: row.provider_business_name,
+        },
   }));
 }

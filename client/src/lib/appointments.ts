@@ -60,6 +60,19 @@ export function hasEnded(item: { end_at: string }, now = Date.now()) {
   return new Date(item.end_at).getTime() <= now;
 }
 
+// A confirmed booking that's over but nobody marked complete: the student
+// is asked "Was this appointment completed?".
+export function needsConfirmation(
+  item: { status: AppointmentStatus; end_at: string },
+  now = Date.now(),
+) {
+  return item.status === "confirmed" && hasEnded(item, now);
+}
+
+// Fired after the student confirms or reports a booking, so the count in
+// the top navigation refreshes (hooks/useNeedsConfirmationCount.ts).
+export const BOOKINGS_CHANGED_EVENT = "campusglam:bookings-changed";
+
 type ListFn<T> = (
   params: AppointmentListParams,
 ) => Promise<AppointmentListResponse<T>>;

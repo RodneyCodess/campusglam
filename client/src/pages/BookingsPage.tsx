@@ -5,16 +5,20 @@ import { errorMessage } from "../api/client";
 import { changeAppointment, listMyAppointments } from "../api/appointments";
 import { createReview, listAllMyReviews } from "../api/reviews";
 import ConfirmDialog from "../components/ConfirmDialog";
+import { ReachBox } from "../components/ContactDisplay";
 import { useApi } from "../hooks/useApi";
 import {
   CLIENT_LOCATION_LABELS,
   CLIENT_STATUS_LABELS,
+  BOOKINGS_CHANGED_EVENT,
   hasStarted,
   loadAllWithStatus,
   loadPastPage,
+  needsConfirmation,
   sortByStart,
 } from "../lib/appointments";
 import { formatPrice, formatTimeRange } from "../lib/format";
+import { formatPaymentMethods } from "../lib/paymentForm";
 import "../styles/bookings.css";
 import type { AppointmentListParams, MyAppointment } from "../types/provider";
 
@@ -39,6 +43,16 @@ export default function BookingsPage() {
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const [cancelling, setCancelling] = useState<MyAppointment | null>(null);
+  // "Not completed": asks first, then reports it.
+  const [reporting, setReporting] = useState<MyAppointment | null>(null);
+  // Which booking's "Confirm and review" / report is being sent, and its
+  // error (shown inside that card).
+  const [confirmingId, setConfirmingId] = useState<number | null>(null);
+  const confirmingRef = useRef(false);
+  const [confirmError, setConfirmError] = useState<{
+    id: number;
+    message: string;
+  } | null>(null);
   const [reviewing, setReviewing] = useState<MyAppointment | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   // Focus goes back to the button that opened a dialog.
@@ -59,8 +73,17 @@ export default function BookingsPage() {
     ])
       .then(([requested, confirmed, pastPage, reviews]) => {
         if (stale) return;
-        setUpcoming(sortByStart([...requested, ...confirmed]));
-        setPast(pastPage.items);
+        // Confirmed but already over: these wait in Past for "Was this
+        // appointment completed?".
+        const now = Date.now();
+        const over = confirmed.filter((item) => needsConfirmation(item, now));
+        setUpcoming(
+          sortByStart([
+            ...requested,
+            ...confirmed.filter((item) => !needsConfirmation(item, now)),
+          ]),
+        );
+        setPast(newestFirst([...over, ...pastPage.items]));
         setPastNext(pastPage.nextOffset);
         setPastHasMore(pastPage.hasMore);
         setReviewed(
@@ -100,19 +123,88 @@ export default function BookingsPage() {
 
   async function cancelBooking(item: MyAppointment) {
     const updated = await changeAppointment(api, item.id, "cancel");
-    const moved = { ...item, status: updated.status };
+    // Only confirmed bookings show payment methods and contacts (same rule
+    // as the server), so a cancelled one drops them.
+    const moved = {
+      ...item,
+      status: updated.status,
+      cancel_reason: updated.cancel_reason,
+      provider_payment_methods: null,
+      provider_contact: null,
+    };
     setUpcoming((prev) => prev.filter((other) => other.id !== item.id));
+    setPast((prev) => newestFirst([moved, ...prev]));
+    setNotice(`Your ${item.service.title} booking was cancelled.`);
+  }
+
+  // Replaces one past booking (after confirm or report) and tells the
+  // navigation count to reload.
+  function replacePast(item: MyAppointment, changes: Partial<MyAppointment>) {
     setPast((prev) =>
-      [moved, ...prev].sort(
-        (a, b) =>
-          new Date(b.start_at).getTime() - new Date(a.start_at).getTime(),
+      prev.map((other) =>
+        other.id === item.id ? { ...other, ...changes } : other,
       ),
     );
-    setNotice(`Your ${item.service.title} booking was cancelled.`);
+    window.dispatchEvent(new Event(BOOKINGS_CHANGED_EVENT));
+  }
+
+  // "Confirm and review": marks it completed, then opens the review
+  // dialog (unless it was already reviewed or the provider is gone).
+  async function confirmCompleted(
+    item: MyAppointment,
+    event: MouseEvent<HTMLButtonElement>,
+  ) {
+    if (confirmingRef.current) return;
+    confirmingRef.current = true;
+    openFrom(event);
+    setConfirmingId(item.id);
+    setConfirmError(null);
+    try {
+      const updated = await changeAppointment(
+        api,
+        item.id,
+        "confirm-completion",
+      );
+      const completed = {
+        ...item,
+        status: updated.status,
+        provider_payment_methods: null,
+        provider_contact: null,
+      };
+      replacePast(item, completed);
+      if (!reviewed.has(item.id) && !item.provider.is_deleted) {
+        setReviewing(completed);
+      } else {
+        setNotice(`Marked ${item.service.title} as completed.`);
+      }
+    } catch (err) {
+      setConfirmError({ id: item.id, message: errorMessage(err) });
+    } finally {
+      confirmingRef.current = false;
+      setConfirmingId(null);
+    }
+  }
+
+  // "Not completed", after the confirm dialog. Throws on failure so the
+  // dialog shows the error.
+  async function reportNotCompleted(item: MyAppointment) {
+    const updated = await changeAppointment(
+      api,
+      item.id,
+      "report-not-completed",
+    );
+    replacePast(item, {
+      status: updated.status,
+      cancel_reason: updated.cancel_reason,
+      provider_payment_methods: null,
+      provider_contact: null,
+    });
+    setNotice(`Thanks. We marked ${item.service.title} as not completed.`);
   }
 
   function closeDialog() {
     setCancelling(null);
+    setReporting(null);
     setReviewing(null);
     opener.current?.focus();
   }
@@ -224,13 +316,59 @@ export default function BookingsPage() {
               <ul className="bookings-list">
                 {past.map((item) => {
                   const rating = reviewed.get(item.id);
+                  const asking = needsConfirmation(item);
+                  const busy = confirmingId === item.id;
                   return (
-                    <BookingCard key={item.id} item={item}>
+                    <BookingCard
+                      key={item.id}
+                      item={item}
+                      prompt={
+                        asking ? (
+                          <div className="bookings-prompt">
+                            <p className="bookings-prompt-badge">
+                              Needs your confirmation
+                            </p>
+                            <p className="bookings-prompt-question">
+                              Was this appointment completed?
+                            </p>
+                            <div className="bookings-prompt-actions">
+                              <button
+                                type="button"
+                                className="bookings-button"
+                                disabled={confirmingId !== null}
+                                onClick={(event) =>
+                                  void confirmCompleted(item, event)
+                                }
+                              >
+                                {busy ? "Saving…" : "Confirm and review"}
+                              </button>
+                              <button
+                                type="button"
+                                className="bookings-button bookings-button--quiet"
+                                disabled={confirmingId !== null}
+                                onClick={(event) => {
+                                  openFrom(event);
+                                  setReporting(item);
+                                }}
+                              >
+                                Not completed
+                              </button>
+                            </div>
+                            {confirmError?.id === item.id && (
+                              <p className="bookings-error" role="alert">
+                                {confirmError.message}
+                              </p>
+                            )}
+                          </div>
+                        ) : null
+                      }
+                    >
                       {item.status === "completed" &&
+                        !item.provider.is_deleted &&
                         (rating !== undefined ? (
                           <p className="bookings-reviewed">
                             <span aria-hidden="true">{"★".repeat(rating)}</span>
-                            <span>You reviewed this</span>
+                            <span>Reviewed</span>
                           </p>
                         ) : (
                           <button
@@ -287,6 +425,22 @@ export default function BookingsPage() {
         </ConfirmDialog>
       )}
 
+      {reporting && (
+        <ConfirmDialog
+          title="Mark as not completed?"
+          confirmLabel="Not completed"
+          cancelLabel="Go back"
+          onConfirm={() => reportNotCompleted(reporting)}
+          onClose={closeDialog}
+        >
+          <p>
+            <strong>{reporting.service.title}</strong> with{" "}
+            {providerName(reporting)}
+          </p>
+          <p>It will show as cancelled, and you can't review it.</p>
+        </ConfirmDialog>
+      )}
+
       {reviewing && (
         <ReviewDialog
           item={reviewing}
@@ -315,47 +469,121 @@ function BookingsHeader() {
   );
 }
 
+// A deleted account arrives as "Deleted user". "Provider" covers an
+// account with no name at all.
 function providerName(item: MyAppointment): string {
-  return item.provider.business_name || item.provider.full_name;
+  if (item.provider.is_deleted) return "Deleted user";
+  return item.provider.business_name || item.provider.full_name || "Provider";
 }
 
+// The card shows what, who, when and the status. Everything else (where,
+// notes, payment, contact, actions) opens under "View details".
 function BookingCard({
   item,
+  prompt,
   children,
 }: {
   item: MyAppointment;
+  // Always visible, under the time (e.g. "Was this appointment completed?").
+  prompt?: ReactNode;
   children?: ReactNode;
 }) {
+  const [open, setOpen] = useState(false);
+  const detailsId = useId();
+  const deleted = item.provider.is_deleted;
+  const contact =
+    item.status === "confirmed" && !deleted ? item.provider_contact : null;
+  // "Cash, Venmo @name": plain text, never links.
+  const payWith =
+    item.status === "confirmed" && !deleted
+      ? formatPaymentMethods(item.provider_payment_methods ?? [])
+      : "";
+
   return (
     <li className="bookings-card">
-      <div className="bookings-card-main">
-        <div className="bookings-card-top">
-          <span className={`bookings-status bookings-status--${item.status}`}>
-            {CLIENT_STATUS_LABELS[item.status]}
-          </span>
-          <span className="bookings-price">{formatPrice(item.price)}</span>
-        </div>
+      <div className="bookings-card-top">
         <h3 className="bookings-service">{item.service.title}</h3>
-        <p className="bookings-provider">
-          with{" "}
-          <Link to={`/providers/${item.provider.id}`} className="bookings-link">
-            {providerName(item)}
-          </Link>
-        </p>
-        <p className="bookings-when">
-          <time dateTime={item.start_at}>
-            {formatTimeRange(item.start_at, item.end_at)}
-          </time>
-        </p>
-        <p className="bookings-where">
-          {CLIENT_LOCATION_LABELS[item.location_type]}
-          {item.location_details ? ` · ${item.location_details}` : ""}
-        </p>
-        {item.client_notes && (
-          <p className="bookings-notes">Your notes: {item.client_notes}</p>
-        )}
+        <span className={`bookings-status bookings-status--${item.status}`}>
+          {CLIENT_STATUS_LABELS[item.status]}
+        </span>
       </div>
-      {children && <div className="bookings-card-actions">{children}</div>}
+      <p className="bookings-provider">with {providerName(item)}</p>
+      <p className="bookings-when">
+        <time dateTime={item.start_at}>
+          {formatTimeRange(item.start_at, item.end_at)}
+        </time>
+      </p>
+      {prompt}
+
+      <button
+        type="button"
+        className="bookings-toggle"
+        aria-expanded={open}
+        aria-controls={detailsId}
+        onClick={() => setOpen((value) => !value)}
+      >
+        {open ? "Hide details" : "View details"}
+        <span className="bookings-visually-hidden">
+          {" "}
+          for {item.service.title}
+        </span>
+        <span className="bookings-toggle-icon" aria-hidden="true" />
+      </button>
+
+      <div id={detailsId} className="bookings-details" hidden={!open}>
+        <dl className="bookings-facts">
+          <div>
+            <dt>Price</dt>
+            <dd>{formatPrice(item.price)}</dd>
+          </div>
+          <div>
+            <dt>Where</dt>
+            <dd>
+              {CLIENT_LOCATION_LABELS[item.location_type]}
+              {item.location_details ? ` · ${item.location_details}` : ""}
+            </dd>
+          </div>
+          {item.client_notes && (
+            <div>
+              <dt>Your notes</dt>
+              <dd className="bookings-notes">{item.client_notes}</dd>
+            </div>
+          )}
+          {payWith && (
+            <div>
+              <dt>Pay your provider</dt>
+              <dd className="bookings-payment">{payWith}</dd>
+            </div>
+          )}
+          {item.status === "cancelled" && item.cancel_reason && (
+            <div>
+              <dt>Reason</dt>
+              <dd>{item.cancel_reason}</dd>
+            </div>
+          )}
+        </dl>
+
+        {contact && (
+          <ReachBox
+            title="Reach your provider"
+            contacts={contact.contacts ?? []}
+            email={contact.email}
+            address={contact.work_address}
+          />
+        )}
+
+        <div className="bookings-card-actions">
+          {!deleted && (
+            <Link
+              to={`/providers/${item.provider.id}`}
+              className="bookings-button bookings-button--quiet"
+            >
+              View profile
+            </Link>
+          )}
+          {children}
+        </div>
+      </div>
     </li>
   );
 }
@@ -496,5 +724,12 @@ function ReviewDialog({
         </div>
       </form>
     </dialog>
+  );
+}
+
+// Past bookings, newest start first.
+function newestFirst(items: MyAppointment[]): MyAppointment[] {
+  return [...items].sort(
+    (a, b) => new Date(b.start_at).getTime() - new Date(a.start_at).getTime(),
   );
 }

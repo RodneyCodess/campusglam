@@ -3,8 +3,20 @@ import type { FormEvent, MouseEvent } from "react";
 import { Link } from "react-router";
 import { ApiError } from "../api/client";
 import { createAppointment, listSlots } from "../api/providers";
+import ContactRows from "./ContactRows";
 import { useApi } from "../hooks/useApi";
+import { useCurrentUser } from "../hooks/useCurrentUser";
+import {
+  checkContactRows,
+  type ContactRowErrors,
+  contactRowsFrom,
+  type ContactRowsValue,
+  type ContactType,
+  describeContactTypes,
+  isBlankContactRows,
+} from "../lib/contact";
 import { formatPrice } from "../lib/format";
+import { type PaymentType, describePaymentTypes } from "../lib/paymentRules";
 import "../styles/booking.css";
 import type { LocationType, ProviderService, Slot } from "../types/provider";
 
@@ -60,6 +72,10 @@ interface BookingDialogProps {
   providerId: number;
   businessName: string;
   service: ProviderService;
+  // Which kinds of contact the provider listed (never the values).
+  contactTypes?: readonly ContactType[];
+  // Which payment methods the provider takes (never the handles).
+  paymentTypes?: readonly PaymentType[];
   // Called after the dialog closes (Esc, Close, backdrop click).
   onClose: () => void;
 }
@@ -70,9 +86,12 @@ export default function BookingDialog({
   providerId,
   businessName,
   service,
+  contactTypes = [],
+  paymentTypes = [],
   onClose,
 }: BookingDialogProps) {
   const api = useApi();
+  const { user, refresh } = useCurrentUser();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const successRef = useRef<HTMLHeadingElement>(null);
 
@@ -90,10 +109,23 @@ export default function BookingDialog({
   const [location, setLocation] = useState<LocationType | null>(null);
   const [details, setDetails] = useState("");
   const [notes, setNotes] = useState("");
+  // How the provider can reach you: prefilled from the account, optional.
+  // Fixed when the dialog opens: "Save to my account" is only offered to
+  // accounts that had no contacts then.
+  const [hasSavedContact] = useState(
+    () => (user?.contact_methods?.length ?? 0) > 0,
+  );
+  const [contactRows, setContactRows] = useState<ContactRowsValue>(() =>
+    contactRowsFrom(user?.contact_methods),
+  );
+  const [contactErrors, setContactErrors] = useState<ContactRowErrors>({});
+  const [saveContact, setSaveContact] = useState(true);
   const [formError, setFormError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const sendingRef = useRef(false);
   const [sent, setSent] = useState(false);
+  // "Cash, Card and Venmo"; "" when they listed none.
+  const accepts = describePaymentTypes(paymentTypes);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -182,10 +214,20 @@ export default function BookingDialog({
       setFormError("Choose where to meet.");
       return;
     }
+    // Blank rows mean no contact; anything typed must be valid.
+    const checked = checkContactRows(contactRows);
+    if (checked.errors) {
+      setContactErrors(checked.errors);
+      setFormError("Check how they can reach you.");
+      return;
+    }
+    const clientContacts = checked.contacts;
+    const saving = clientContacts.length > 0 && !hasSavedContact && saveContact;
 
     sendingRef.current = true;
     setSending(true);
     setFormError(null);
+    setContactErrors({});
     try {
       await createAppointment(api, {
         service_id: service.id,
@@ -193,8 +235,18 @@ export default function BookingDialog({
         location_type: location,
         location_details: details.trim() || undefined,
         client_notes: notes.trim() || undefined,
+        ...(clientContacts.length > 0
+          ? {
+              client_contact_methods: clientContacts,
+              save_contact: saving || undefined,
+            }
+          : {}),
       });
       setSent(true);
+      if (saving) {
+        // Best effort: the booking already went through.
+        refresh().catch(() => undefined);
+      }
     } catch (err) {
       if (
         err instanceof ApiError &&
@@ -385,7 +437,11 @@ export default function BookingDialog({
                 autoComplete="off"
                 value={details}
                 onChange={(event) => setDetails(event.target.value)}
+                aria-describedby="booking-details-hint"
               />
+              <p id="booking-details-hint" className="booking-help">
+                Meet in a public spot on campus if you can.
+              </p>
             </fieldset>
 
             {/* 4. Notes */}
@@ -408,17 +464,52 @@ export default function BookingDialog({
               />
             </div>
 
-            {/* 5. Summary and submit */}
+            {/* 5. How they can reach you (optional). They always get your
+                UB email. */}
+            <div className="booking-fieldset">
+              <ContactRows
+                value={contactRows}
+                onChange={(next) => {
+                  setContactRows(next);
+                  if (Object.keys(contactErrors).length > 0) {
+                    setContactErrors({});
+                    setFormError(null);
+                  }
+                }}
+                heading="How can they reach you? (optional)"
+                help="Providers always get your UB email."
+                headingClassName="booking-label"
+                errors={contactErrors}
+                disabled={sending}
+              />
+              {!hasSavedContact && !isBlankContactRows(contactRows) && (
+                <label className="booking-check">
+                  <input
+                    type="checkbox"
+                    checked={saveContact}
+                    disabled={sending}
+                    onChange={(event) => setSaveContact(event.target.checked)}
+                  />
+                  <span>Save to my account</span>
+                </label>
+              )}
+              <p className="booking-help">
+                They use {describeContactTypes(contactTypes)}.
+              </p>
+            </div>
+
+            {/* 6. Summary and submit */}
             <div className="booking-footer">
-              <p className="booking-summary">
-                {service.title}
-                {date && slot
-                  ? ` · ${longLabel(date)} at ${slot.label}`
-                  : date
-                    ? ` · ${longLabel(date)}`
-                    : ""}
-                {" · "}
-                {formatPrice(service.price)}
+              {date && (
+                <p className="booking-summary">
+                  {slot
+                    ? `${longLabel(date)} at ${slot.label}`
+                    : longLabel(date)}
+                </p>
+              )}
+              <p className="booking-muted booking-pay">
+                Pay your provider directly at the appointment.
+                {accepts && ` They take: ${accepts}.`}
               </p>
               <p className="booking-error" role="alert" aria-live="assertive">
                 {formError}
@@ -431,7 +522,8 @@ export default function BookingDialog({
                 {sending ? "Sending…" : "Request booking"}
               </button>
               <p className="booking-muted booking-payment-note">
-                No payment is taken here.
+                After they accept, you'll get their contact info. You can also
+                reach them at their UB email.
               </p>
             </div>
           </form>

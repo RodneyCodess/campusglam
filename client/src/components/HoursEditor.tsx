@@ -53,12 +53,12 @@ function toWeek(blocks: AvailabilityBlock[]): Week {
 // A problem with one day's blocks, or null when they're fine.
 function dayProblem(blocks: Block[]): string | null {
   for (const block of blocks) {
-    if (block.start >= block.end) return "Each block must end after it starts.";
+    if (block.start >= block.end) return "End must be after start.";
   }
   const sorted = [...blocks].sort((a, b) => a.start.localeCompare(b.start));
   for (let index = 1; index < sorted.length; index += 1) {
     if (sorted[index].start < sorted[index - 1].end) {
-      return "These hours overlap. Adjust them so they don't.";
+      return "These hours overlap.";
     }
   }
   return null;
@@ -70,6 +70,19 @@ interface HoursEditorProps {
   saveLabel?: string;
   // Extra buttons next to Save (e.g. "Skip for now").
   extraActions?: ReactNode;
+  // Show a "Mon-Fri, 10-6" button that fills in the week (still editable).
+  showPreset?: boolean;
+}
+
+// The preset: Monday to Friday 10 AM to 6 PM, weekends closed.
+const PRESET_LABEL = "Mon-Fri, 10-6";
+function presetWeek(): Week {
+  const week: Week = {};
+  for (const day of DAYS) {
+    week[day.value] =
+      day.value >= 1 && day.value <= 5 ? [{ ...DEFAULT_BLOCK }] : [];
+  }
+  return week;
 }
 
 // Weekly hours: each day is closed, or open in one or more from-to blocks.
@@ -79,6 +92,7 @@ export default function HoursEditor({
   onSaved,
   saveLabel = "Save hours",
   extraActions,
+  showPreset = false,
 }: HoursEditorProps) {
   const api = useApi();
   const id = useId();
@@ -135,8 +149,8 @@ export default function HoursEditor({
       setWeek(toWeek(saved.blocks));
       setNotice(
         saved.blocks.length === 0
-          ? "Saved. You have no hours set, so nobody can book you."
-          : "Your hours are saved.",
+          ? "Saved. No hours, so no bookings."
+          : "Hours saved.",
       );
       onSaved(saved.blocks);
     } catch (err) {
@@ -148,9 +162,23 @@ export default function HoursEditor({
 
   return (
     <form className="hours" onSubmit={handleSubmit} noValidate>
-      <p className="hours-intro">
-        Clients can book you during these hours, New York time.
-      </p>
+      <div className="hours-top">
+        <p className="hours-intro">All times are New York time.</p>
+        {showPreset && (
+          <button
+            type="button"
+            className="hours-preset"
+            disabled={saving}
+            onClick={() => {
+              setWeek(presetWeek());
+              setError(null);
+              setNotice(`Filled in ${PRESET_LABEL}. You can still change it.`);
+            }}
+          >
+            {PRESET_LABEL}
+          </button>
+        )}
+      </div>
       <ul className="hours-days">
         {DAYS.map((day) => {
           const blocks = week[day.value];
