@@ -1,5 +1,5 @@
 import { useAuth } from "@clerk/react-router";
-import { Link } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import LoadingScreen from "../components/LoadingScreen";
 import "../styles/landing.css";
 
@@ -13,6 +13,9 @@ const STEPS = [
 // (who reach it from the nav logo) get a Browse button instead.
 export default function Home() {
   const { isLoaded, isSignedIn } = useAuth();
+  // Set by the Account page after deleting an account.
+  const [searchParams] = useSearchParams();
+  const accountDeleted = searchParams.get("account") === "deleted";
 
   // Wait for Clerk so the buttons don't flash from signed-out to signed-in.
   if (!isLoaded) {
@@ -49,6 +52,13 @@ export default function Home() {
       </header>
 
       <main>
+        {accountDeleted && (
+          <div className="landing-container">
+            <p className="landing-notice" role="status">
+              Your account was deleted.
+            </p>
+          </div>
+        )}
         <section className="landing-logo">
           <div className="landing-container landing-logo-wrap">
             <div className="landing-logo-frame">

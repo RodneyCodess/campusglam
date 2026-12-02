@@ -3,10 +3,12 @@ import {
   acceptAppointment,
   cancelAppointment,
   completeAppointment,
+  confirmCompletion,
   createAppointment,
   declineAppointment,
   listIncomingAppointments,
   listMyAppointments,
+  reportNotCompleted,
 } from "../controllers/appointments";
 import { requireProvider } from "../middleware/requireProvider";
 import { requireUser } from "../middleware/requireUser";
@@ -19,6 +21,17 @@ appointmentsRouter.get(
   "/api/appointments/mine",
   requireUser,
   listMyAppointments,
+);
+// After the end time, when the provider didn't press "Mark complete".
+appointmentsRouter.post(
+  "/api/appointments/:id/confirm-completion",
+  requireUser,
+  confirmCompletion,
+);
+appointmentsRouter.post(
+  "/api/appointments/:id/report-not-completed",
+  requireUser,
+  reportNotCompleted,
 );
 
 // Providers

@@ -19,7 +19,8 @@ function listQuery(params: AppointmentListParams): string {
   return query ? `?${query}` : "";
 }
 
-// Your bookings as a client.
+// Your bookings as a client. Confirmed ones carry provider_payment_methods
+// and provider_contact; they're null otherwise.
 export function listMyAppointments(
   api: Api,
   params: AppointmentListParams = {},
@@ -35,7 +36,14 @@ export function listIncomingAppointments(
   return api(`/api/appointments/incoming${listQuery(params)}`);
 }
 
-export type AppointmentAction = "accept" | "decline" | "complete" | "cancel";
+export type AppointmentAction =
+  | "accept"
+  | "decline"
+  | "complete"
+  | "cancel"
+  // Client, after the end time, when the provider didn't mark it:
+  | "confirm-completion"
+  | "report-not-completed";
 
 // Changes an appointment's status. Throws ApiError 409 (with a message for
 // people) when the change isn't allowed any more.

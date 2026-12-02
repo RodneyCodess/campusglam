@@ -5,12 +5,20 @@ import {
   optionalText,
   paginationFields,
 } from "./common";
+import { contactListSchema } from "./contact";
+import { paymentMethodsSchema } from "./payment";
 import { SERVICE_CATEGORIES } from "./services";
 
-// The areas the app accepts. provider_profiles_campus_area_check (in the
-// add_campus_area_to_provider_profiles migration) still also allows
-// "downtown" and "off_campus"; the app no longer accepts those.
-export const CAMPUS_AREAS = ["north_campus", "south_campus"] as const;
+// The areas the app accepts. "both_campuses": the provider travels to
+// North and South Campus (added by the
+// add_client_contact_methods_and_both_campuses migration).
+// provider_profiles_campus_area_check still also allows "downtown" and
+// "off_campus"; the app no longer accepts those.
+export const CAMPUS_AREAS = [
+  "north_campus",
+  "south_campus",
+  "both_campuses",
+] as const;
 
 export type CampusArea = (typeof CAMPUS_AREAS)[number];
 
@@ -47,16 +55,36 @@ const editableFields = {
     .optional(),
   // null clears it.
   campus_area: campusArea.nullable().optional(),
+  // How students pay them (checkboxes; the old free-text payment_info is
+  // no longer accepted). Types are public, handles private.
+  payment_methods: paymentMethodsSchema.optional(),
+  // How clients reach them after they accept (their UB email is added
+  // automatically). Private: only on the client's confirmed bookings.
+  contact_methods: contactListSchema.optional(),
+  // Where they work. Shown on the profile only if is_address_public.
+  work_address: optionalText(200, "Work address"),
+  is_address_public: z
+    .boolean("is_address_public must be true or false")
+    .optional(),
 };
 
 // POST /api/providers: bio required, everything else optional.
 export const createProviderSchema = z.strictObject(editableFields);
 
 // PATCH /api/providers/me: every field optional, but send at least one.
+// is_paused can only be changed here, not set when creating.
 export const updateProviderSchema = z
-  .strictObject(editableFields)
+  .strictObject({
+    ...editableFields,
+    is_paused: z.boolean("is_paused must be true or false"),
+  })
   .partial()
   .refine(hasAtLeastOneField, "Send at least one field");
+
+// POST /api/providers/me/close: the person typed SHUT DOWN in the dialog.
+export const closeBusinessSchema = z.strictObject({
+  confirm: z.literal("SHUT DOWN", { error: "Type SHUT DOWN to confirm" }),
+});
 
 // :id in /api/providers/:id
 export const providerIdSchema = idParamSchema("Provider");

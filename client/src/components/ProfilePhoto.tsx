@@ -4,6 +4,8 @@ import { useApi } from "../hooks/useApi";
 import { initials } from "../lib/format";
 import {
   PHOTO_ACCEPT,
+  PROFILE_PHOTO_MAX_WIDTH,
+  PROFILE_PHOTO_PATHS,
   asPhotoApiError,
   photoErrorMessage,
   uploadPhoto,
@@ -11,8 +13,6 @@ import {
 import "../styles/profile-photo.css";
 import type { MyProviderProfile } from "../types/provider";
 import ConfirmDialog from "./ConfirmDialog";
-
-const MAX_WIDTH = 800;
 
 interface ProfilePhotoProps {
   profile: MyProviderProfile;
@@ -44,9 +44,8 @@ export default function ProfilePhoto({
     try {
       onProfileChange(
         await uploadPhoto<MyProviderProfile>(api, file, {
-          uploadPath: "/api/providers/me/photo/upload",
-          confirmPath: "/api/providers/me/photo",
-          maxWidth: MAX_WIDTH,
+          ...PROFILE_PHOTO_PATHS,
+          maxWidth: PROFILE_PHOTO_MAX_WIDTH,
         }),
       );
     } catch (err) {

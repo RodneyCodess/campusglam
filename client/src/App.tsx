@@ -1,5 +1,6 @@
 import { Route, Routes } from "react-router";
 import AppLayout from "./components/AppLayout";
+import AccountPage from "./pages/AccountPage";
 import RequireAuth from "./components/RequireAuth";
 import RequireProvider from "./components/RequireProvider";
 import BecomeProviderPage from "./pages/BecomeProviderPage";
@@ -30,6 +31,7 @@ function App() {
           <Route path="/providers/:id" element={<ProviderPage />} />
           <Route path="/bookings" element={<BookingsPage />} />
           <Route path="/become-a-provider" element={<BecomeProviderPage />} />
+          <Route path="/account" element={<AccountPage />} />
 
           {/* Providers only */}
           <Route element={<RequireProvider />}>

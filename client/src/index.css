@@ -165,9 +165,59 @@ a {
   border-color: var(--stone);
 }
 
+/* Account link: same look as the Sign out button next to it. */
+.user-menu-link {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--ivory);
+  text-decoration: none;
+}
+
+.user-menu-link:hover {
+  border-color: var(--stone);
+}
+
+.user-menu-link.active {
+  border-color: var(--gold);
+  color: var(--gold);
+}
+
 .nav-link {
   color: var(--stone);
   text-decoration: none;
+}
+
+/* Small gold count, e.g. bookings waiting for "Was this completed?". */
+.nav-count {
+  display: inline-block;
+  min-width: 18px;
+  margin-left: 6px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--gold);
+  color: var(--ink);
+  font-size: 0.75rem;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+  vertical-align: 1px;
+}
+
+.nav-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
 }
 
 /* NavLink adds the "active" class to the link for the current page. */

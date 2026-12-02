@@ -18,9 +18,42 @@
   border: 0;
 }
 
+/* "All times are New York time." and the optional preset button. */
+.hours-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin-bottom: 16px;
+}
+
 .hours-intro {
-  margin: 0 0 16px;
+  margin: 0;
   color: var(--stone);
+}
+
+/* "Mon-Fri, 10-6": a secondary button, not the gold one. */
+.hours-preset {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 18px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ivory);
+  font-weight: 500;
+}
+
+.hours-preset:hover:not(:disabled) {
+  border-color: var(--gold);
+  color: var(--gold);
+}
+
+.hours-preset:disabled {
+  opacity: 0.5;
 }
 
 .hours-days {
@@ -147,8 +180,8 @@
 }
 
 .hours-remove {
-  width: 40px;
-  height: 40px;
+  width: 44px;
+  height: 44px;
   border: 1px solid var(--line);
   border-radius: 50%;
   background: transparent;
@@ -164,6 +197,7 @@
 
 .hours-add {
   align-self: flex-start;
+  min-height: 44px;
   padding: 4px 0;
   border: none;
   background: none;

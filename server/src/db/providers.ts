@@ -4,7 +4,16 @@ import type {
   ListProvidersQuery,
   UpdateProviderInput,
 } from "../validation/providers";
+import { expiredClosedSql } from "../lib/retention";
 import { photoUrl } from "../lib/storage";
+import type { Contact, ContactType } from "../shared/contact";
+import {
+  type PaymentMethod,
+  PAYMENT_TYPES,
+  type PaymentType,
+  storedPaymentMethods,
+} from "../shared/payment";
+import { CANCEL_REASONS, cancelOpenAppointments } from "./appointments";
 import { db } from "./knex";
 import { providerRatingsSubquery, toRatingAvg } from "./reviews";
 import { type PublicServiceImage, withImages } from "./serviceImages";
@@ -20,11 +29,25 @@ export interface ProviderProfile {
   verification_status: "pending" | "verified" | "rejected";
   is_accepting_bookings: boolean;
   campus_area: CampusArea | null;
+  // How they get paid, with handles. Only for the provider themselves
+  // (and, through appointments, their confirmed clients). Never in
+  // PublicProvider, which only has payment_types. (The old free-text
+  // payment_info column is no longer read or sent.)
+  payment_methods: PaymentMethod[];
+  // Hidden from the feed, no new bookings. Reversible.
+  is_paused: boolean;
+  // Set when the business was shut down (is_paused is true then too).
+  closed_at: Date | null;
+  // Private: only for the provider and their confirmed clients.
+  contact_methods: Contact[];
+  work_address: string | null;
+  // true: work_address is on the public profile.
+  is_address_public: boolean;
   created_at: Date;
 }
 
 // What anyone signed in may see about a provider: no email, no
-// clerk_user_id, no internal user_id.
+// clerk_user_id, no internal user_id, no payment handles.
 export interface PublicProvider extends ProviderRating {
   id: number;
   full_name: string;
@@ -35,6 +58,17 @@ export interface PublicProvider extends ProviderRating {
   verification_status: "pending" | "verified";
   is_accepting_bookings: boolean;
   campus_area: CampusArea | null;
+  // Either one means: show the profile, but no Book buttons.
+  is_paused: boolean;
+  is_closed: boolean;
+  // Which kinds of contact they listed (never the values), e.g.
+  // ["instagram"]. Their UB email is always shared too.
+  contact_types: ContactType[];
+  // Which payment methods they accept, never the handles, e.g.
+  // ["cash", "venmo"], in the standard order.
+  payment_types: PaymentType[];
+  // Only when they made it public; null otherwise.
+  work_address: string | null;
   created_at: Date;
 }
 
@@ -66,6 +100,9 @@ export interface PublicService {
   images: PublicServiceImage[];
 }
 
+// Listed one by one on purpose: never "provider_profiles.*", so private
+// columns like payment_info, contact_methods or a private work_address
+// can't reach public responses.
 const PUBLIC_PROVIDER_COLUMNS = [
   "provider_profiles.id",
   "users.full_name",
@@ -76,8 +113,46 @@ const PUBLIC_PROVIDER_COLUMNS = [
   "provider_profiles.verification_status",
   "provider_profiles.is_accepting_bookings",
   "provider_profiles.campus_area",
+  "provider_profiles.is_paused",
+  db.raw("(provider_profiles.closed_at IS NOT NULL) AS is_closed"),
+  db.raw(
+    `ARRAY(SELECT DISTINCT method->>'type'
+      FROM jsonb_array_elements(provider_profiles.contact_methods) AS method
+      ORDER BY 1) AS contact_types`,
+  ),
+  db.raw(
+    // Same order as PAYMENT_TYPES (cash, card, cash_app, ...).
+    `ARRAY(SELECT type FROM (
+        SELECT DISTINCT method->>'type' AS type
+        FROM jsonb_array_elements(provider_profiles.payment_methods) AS method
+      ) AS types
+      ORDER BY array_position(ARRAY[${PAYMENT_TYPES.map(() => "?").join(", ")}]::text[], type)
+    ) AS payment_types`,
+    [...PAYMENT_TYPES],
+  ),
+  db.raw(
+    "CASE WHEN provider_profiles.is_address_public THEN provider_profiles.work_address END AS work_address",
+  ),
   "provider_profiles.created_at",
 ];
+
+// knex sends a JS array to Postgres as an array literal, not JSON, so the
+// jsonb column has to be written as a JSON string.
+function toProfileRow<
+  T extends { contact_methods?: Contact[]; payment_methods?: PaymentMethod[] },
+>(fields: T): Partial<ProviderProfile> {
+  const { contact_methods, payment_methods, ...rest } = fields;
+  // The JSON strings are what Postgres stores; the type is the read shape.
+  return {
+    ...rest,
+    ...(contact_methods !== undefined && {
+      contact_methods: JSON.stringify(contact_methods),
+    }),
+    ...(payment_methods !== undefined && {
+      payment_methods: JSON.stringify(payment_methods),
+    }),
+  } as unknown as Partial<ProviderProfile>;
+}
 
 // LEFT JOIN keeps every provider, even ones with no row in the ratings
 // subquery (no reviews). For those, ratings.* is NULL: rating_avg stays
@@ -98,8 +173,19 @@ function withRatings(query: ReturnType<typeof db>) {
 
 // photo_url is stored as a storage key ("providers/7/abc.jpg"); responses
 // carry the full address. Old full https URLs pass through unchanged.
+// Also drops the old payment_info column (no longer used) and keeps only
+// well-formed payment methods, so `provider_profiles.*` rows are safe to
+// send to their owner.
 function withPhotoUrl<T extends { photo_url: string | null }>(row: T): T {
-  return { ...row, photo_url: photoUrl(row.photo_url) };
+  const out: Record<string, unknown> = {
+    ...row,
+    photo_url: photoUrl(row.photo_url),
+  };
+  delete out.payment_info;
+  if ("payment_methods" in out) {
+    out.payment_methods = storedPaymentMethods(out.payment_methods);
+  }
+  return out as T;
 }
 
 // rating_avg comes back as text ("4.5"); turn it into a number.
@@ -109,19 +195,42 @@ function toPublicProvider<
   return withPhotoUrl({ ...row, rating_avg: toRatingAvg(row.rating_avg) });
 }
 
-// Public endpoints show pending and verified providers, never rejected ones.
-// Ratings for every row come from the same single query.
+// Public endpoints show pending and verified providers, never rejected ones
+// or deleted accounts. Ratings for every row come from the same single query.
 function publicProvidersQuery() {
   return withRatings(db("provider_profiles"))
     .join("users", "users.id", "provider_profiles.user_id")
     .whereNot("provider_profiles.verification_status", "rejected")
+    .whereNull("users.deleted_at")
+    .whereRaw(`NOT ${expiredClosedSql("provider_profiles")}`)
     .select([...PUBLIC_PROVIDER_COLUMNS, ...RATING_COLUMNS]);
 }
 
+// The user's profile. A shut-down business past its reopen window counts
+// as deleted, so it isn't returned (even before the purge removes it).
 export function findProviderByUserId(userId: number) {
   return db<ProviderProfile>("provider_profiles")
     .where({ user_id: userId })
+    .whereRaw(`NOT ${expiredClosedSql("provider_profiles")}`)
     .first();
+}
+
+// The user's profile even when it's past its reopen window. Only for
+// telling "too late to reopen" apart from "no profile", and for purging
+// it before a new one is created.
+export function findProviderByUserIdIncludingExpired(
+  userId: number,
+): Promise<
+  | (Pick<ProviderProfile, "id" | "closed_at"> & { is_expired: boolean })
+  | undefined
+> {
+  return db("provider_profiles")
+    .where({ user_id: userId })
+    .first(
+      "id",
+      "closed_at",
+      db.raw(`${expiredClosedSql("provider_profiles")} AS is_expired`),
+    );
 }
 
 // Creates the profile AND marks the user as a provider. Both writes run in
@@ -133,7 +242,7 @@ export function createProviderProfile(
 ): Promise<ProviderProfile> {
   return db.transaction(async (trx) => {
     const [profile] = await trx<ProviderProfile>("provider_profiles")
-      .insert({ ...fields, user_id: userId })
+      .insert({ ...toProfileRow(fields), user_id: userId })
       .returning("*");
 
     await trx<User>("users")
@@ -151,6 +260,7 @@ export async function findOwnProviderWithRatings(
 ): Promise<ProviderProfileWithRating | undefined> {
   const row = await withRatings(db("provider_profiles"))
     .where("provider_profiles.user_id", userId)
+    .whereRaw(`NOT ${expiredClosedSql("provider_profiles")}`)
     .first(["provider_profiles.*", ...RATING_COLUMNS]);
   return row ? toPublicProvider(row) : undefined;
 }
@@ -161,7 +271,48 @@ export async function updateProviderByUserId(
 ): Promise<ProviderProfile | undefined> {
   const [profile] = await db<ProviderProfile>("provider_profiles")
     .where({ user_id: userId })
-    .update(fields)
+    .whereRaw(`NOT ${expiredClosedSql("provider_profiles")}`)
+    .update(toProfileRow(fields))
+    .returning("*");
+  return profile ? withPhotoUrl(profile) : undefined;
+}
+
+// Shuts a business down in ONE transaction: closed_at and is_paused are set,
+// and every booking that can still happen is cancelled with
+// CANCEL_REASONS.providerClosed. Past appointments and reviews stay.
+// Running it again is harmless: closed_at keeps its first value and there's
+// nothing left to cancel.
+export function closeProviderBusiness(
+  providerId: number,
+): Promise<ProviderProfile> {
+  return db.transaction(async (trx) => {
+    const [profile] = await trx<ProviderProfile>("provider_profiles")
+      .where({ id: providerId })
+      .update({
+        is_paused: true,
+        closed_at: trx.raw("COALESCE(closed_at, now())"),
+      })
+      .returning("*");
+    await cancelOpenAppointments(
+      trx,
+      { providerId },
+      CANCEL_REASONS.providerClosed,
+    );
+    return withPhotoUrl(profile);
+  });
+}
+
+// Undoes a shutdown (and a pause). Bookings cancelled at shutdown stay
+// cancelled. One conditional UPDATE: it only matches while the reopen
+// window is open, so it can't race the purge. Returns undefined when the
+// window has passed.
+export async function reopenProviderBusiness(
+  providerId: number,
+): Promise<ProviderProfile | undefined> {
+  const [profile] = await db<ProviderProfile>("provider_profiles")
+    .where({ id: providerId })
+    .whereRaw(`NOT ${expiredClosedSql("provider_profiles")}`)
+    .update({ is_paused: false, closed_at: null })
     .returning("*");
   return profile ? withPhotoUrl(profile) : undefined;
 }
@@ -322,7 +473,10 @@ export async function listPublicProviders({
     .havingRaw(`COUNT(*) FILTER (WHERE ${sFilter}) > 0`, sBindings)
     .as("summary");
 
+  // Paused and closed businesses never appear in the feed.
   const query = publicProvidersQuery()
+    .where("provider_profiles.is_paused", false)
+    .whereNull("provider_profiles.closed_at")
     .join(summary, "summary.provider_id", "provider_profiles.id")
     .select("summary.categories", "summary.min_price", "summary.service_count")
     .orderByRaw(
@@ -331,8 +485,12 @@ export async function listPublicProviders({
     .limit(limit)
     .offset(offset);
 
+  // A provider who works on both campuses matches North and South.
   if (area) {
-    query.where("provider_profiles.campus_area", area);
+    query.whereIn(
+      "provider_profiles.campus_area",
+      area === "both_campuses" ? [area] : [area, "both_campuses"],
+    );
   }
 
   // Compared with the rounded average the API shows, so a card showing 4.0

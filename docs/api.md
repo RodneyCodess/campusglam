@@ -7,8 +7,9 @@ All endpoints live on the server (`http://localhost:4000` in development) and re
 | Status | Meaning |
 |---|---|
 | `401` | Not signed in. |
-| `403` | Signed in, but the account hasn't been synced yet (`POST /api/users/sync`). On provider-only endpoints (marked **provider only**), also: no provider profile. |
+| `403` | Signed in, but the account hasn't been synced yet (`POST /api/users/sync`). On provider-only endpoints (marked **provider only**), also: no provider profile (a business past its [reopen window](#reopen-window-and-purge) counts as none). |
 | `400` | The request was invalid. See the error format below. |
+| `410` | `{ "error": "This account was deleted." }`: the account was deleted (see [DELETE /api/users/me](#delete-apiusersme)). Every endpoint answers this, except `DELETE /api/users/me` itself so a failed deletion can be retried. `POST /api/users/sync` answers it too. Also used by [`POST /api/providers/me/reopen`](#post-apiprovidersmereopen) once the reopen window has passed (the business was deleted). |
 
 **Validation errors (400)** list problems by field. `other` holds problems not tied to a single field, such as unknown fields:
 
@@ -21,6 +22,44 @@ All endpoints live on the server (`http://localhost:4000` in development) and re
 ```
 
 Other errors look like `{ "error": "Provider not found." }`.
+
+Unexpected errors answer `500` `{ "error": "Internal server error" }`. The server log for them leaves out Postgres error detail and parameters, because those can contain emails, phone numbers and addresses.
+
+---
+
+## Contact info
+
+How clients and providers reach each other. There's no in-app chat.
+
+**UB email.** Everyone's `@buffalo.edu` email (from their account) is always shared with the other person on a booking. It's added automatically: it's never stored as a contact and nobody types it.
+
+**A contact** is one object:
+
+```json
+{ "type": "instagram", "value": "nailsbyjas", "label": null }
+```
+
+| `type` | `value` rules (what's stored) | `label` |
+|---|---|---|
+| `instagram` | The handle without `@` (a leading `@` is removed). Letters, numbers, `.` and `_`, up to 30. | Always `null`. |
+| `phone` | US numbers become 10 digits (`+1`, spaces, `()`, `.` and `-` are removed), e.g. `"(716) 555-0123"` -> `"7165550123"`. Other numbers: `+` and 8-15 digits, e.g. `"+442079460958"`. | Always `null`. |
+| `other` | Free text up to 100 characters, e.g. a username or link. | Required, up to 30 characters, e.g. `"Snapchat"`. |
+
+Values are trimmed and can't contain control characters. Any other key in the object is a `400`. Error messages come from `server/src/shared/contact.ts` (the client uses the same file), for example `"Enter a phone number like 716 555 0123."` or `"Say what it is, e.g. Snapchat."`.
+
+**A contact list** (a provider's `contact_methods`, a client's `contact_methods` and a booking's `client_contact_methods`) is an array of contacts: at most 3, at most one `instagram` and one `phone`, `other` may repeat (with different values), and no exact repeats. `[]` means none. Errors also come from `shared/contact.ts`, e.g. `"Add up to 3 contacts."`, `"Add one Instagram contact."` or `"That contact is listed twice."`.
+
+**Who sees what** (checked by the API, not just hidden by the client):
+
+| What | Who sees it | Where |
+|---|---|---|
+| Provider's email and `contact_methods` | The client, only on their own `confirmed` bookings | `provider_contact` in [`GET /api/appointments/mine`](#get-apiappointmentsmine) |
+| Provider's `work_address` (even a private one) | The client, only on their own `confirmed` bookings whose `location_type` is `provider_place` | `provider_contact.work_address` in [`GET /api/appointments/mine`](#get-apiappointmentsmine) |
+| Provider's payment handles (`payment_methods`) | The client, only on their own `confirmed` bookings | `provider_payment_methods` in [`GET /api/appointments/mine`](#get-apiappointmentsmine) |
+| Client's email, the contacts they gave when booking, and their account photo | The provider, on their own incoming appointments, from the moment the request arrives (photo only while `requested`, or `confirmed` and not over) | `client` in [`GET /api/appointments/incoming`](#get-apiappointmentsincoming-provider-only) |
+| Which kinds of contact and payment a provider listed (types only), and their `work_address` if they made it public | Everyone signed in | `contact_types`, `payment_types` and `work_address` in `GET /api/providers` and `GET /api/providers/:id` |
+
+Emails, contact values and payment handles are never in the feed or on public profiles.
 
 ---
 
@@ -36,9 +75,48 @@ A provider profile is what makes a user a provider ("Become a provider"). Each u
 | `business_name` | string or null | Optional. Up to 80 characters. `""` or `null` clears it. |
 | `instagram_handle` | string or null | Optional. Letters, numbers, `.` and `_`, up to 30. A leading `@` is removed. |
 | `is_accepting_bookings` | boolean | Optional. Defaults to `true`. |
-| `campus_area` | string or null | Optional. Where the provider works: `north_campus` or `south_campus`. `null` clears it. Used by the browse page's location filter. |
+| `campus_area` | string or null | Optional. Where the provider works: `north_campus`, `south_campus` or `both_campuses` (travels to both; apps show "North and South Campus"). `null` clears it. Used by the browse page's location filter. |
+| `payment_methods` | array | Optional. How the provider takes payment: a list of [payment methods](#payment-methods), each type at most once. `[]` clears it. |
+| `contact_methods` | array | Optional. A [contact list](#contact-info) (up to 3). How clients reach them after they accept (their UB email is added automatically). `[]` clears it. Private. |
+| `work_address` | string or null | Optional. Where they work. Up to 200 characters, trimmed. `""` or `null` clears it. |
+| `is_address_public` | boolean | Optional. Defaults to `false`. `true` shows `work_address` on the public profile. Otherwise only clients with a confirmed `provider_place` booking see it. |
+| `is_paused` | boolean | `PATCH` only. `true` pauses the business: hidden from the feed and no new bookings; existing bookings stay. `409` `{ "error": "Your business is closed. Reopen it first." }` while it's [shut down](#post-apiprovidersmeclose-provider-only). |
+
+**Paused and closed.** `is_paused` and `closed_at` (set by [shutting down](#post-apiprovidersmeclose-provider-only)) are on the provider's own profile. Public responses have `is_paused` and `is_closed` (`true` when `closed_at` is set) instead. Either one means: not in the feed or `GET /api/services`, no slots, and `POST /api/appointments` answers `409`. `GET /api/providers/:id` still shows them, so show "This provider isn't taking bookings" instead of Book buttons.
+
+#### Reopen window and purge
+
+A shut-down business can be reopened for `CLOSED_RETENTION_DAYS` days after `closed_at` (server env var, default `7`, a whole number from 0 to 3650; an invalid value stops the server at startup).
+
+Once that window has passed, the business counts as deleted everywhere, even before the purge has run:
+
+- Not in the feed or `GET /api/services`. `GET /api/providers/:id`, its slots and reviews, and booking its services answer `404`.
+- For its owner: `GET /api/providers/me` and `PATCH /api/providers/me` answer `404`, provider-only endpoints answer `403`, and `GET /api/users/me` has `is_provider: false`.
+- In the client's `GET /api/appointments/mine` and `GET /api/reviews/mine`, the provider shows as `"Deleted provider"` with no business name, contact or payment info.
+
+**The purge** runs on server start, every 6 hours, and by hand with `npm run purge:closed` (from `server/`). It deletes the business's availability, service photos, services and profile (photo files are removed from storage afterwards, best effort). Past appointments and reviews stay: if appointments still point at the profile or services, those are kept emptied and hidden, and the profile is moved to a placeholder deleted user named `"Deleted provider"`. The owner's own account stays, with `is_provider` set to `false`, so they can become a provider again. Each provider is purged in its own transaction with `FOR UPDATE SKIP LOCKED`, so it's safe with several server copies and safe to run twice. It logs counts only.
 
 `verification_status` starts as `pending` and is only changed by the team. Public endpoints show `pending` and `verified` providers and hide `rejected` ones.
+
+#### Payment methods
+
+There are no online payments: students pay the provider directly. `payment_methods` is a list of `{ "type", "handle" }`:
+
+| `type` | `handle` rules (what's stored) |
+|---|---|
+| `cash`, `card` | None. Stored as `null` (anything sent is ignored). |
+| `cash_app` | Letters, numbers and `_`, up to 20, with or without a leading `$`. Stored with the `$`, e.g. `"$nailsbyjas"`. |
+| `venmo` | Letters, numbers, `-` and `_`, up to 30, with or without a leading `@`. Stored with the `@`, e.g. `"@nailsbyjas"`. |
+| `paypal` | An email, a phone number or a PayPal username. |
+| `zelle` | An email or a phone number. |
+
+Handles are trimmed, up to 100 characters. The same type twice, an unknown type or any other key is a `400`. Error messages come from `server/src/shared/payment.ts`. Methods are returned in the order of the table above.
+
+**Handles are private.** Only the provider sees `payment_methods` on their own profile (`POST /api/providers`, `GET /api/providers/me`, `PATCH /api/providers/me` and the profile photo endpoints, which all return the caller's own profile). Public responses have `payment_types` instead. A client gets the handles only on their own confirmed bookings, as `provider_payment_methods` in [`GET /api/appointments/mine`](#get-apiappointmentsmine).
+
+**`payment_info` is gone.** The old free-text field is no longer accepted (sending it is a `400`) or returned. The column stays in the database, unused.
+
+**`contact_methods` and a private `work_address` are private too.** Only the provider sees them on their own profile. A client gets `contact_methods` on their own confirmed bookings, and `work_address` only on confirmed `provider_place` bookings (see [Contact info](#contact-info)). Public responses have `contact_types` instead.
 
 `photo_url` is the full address of the profile photo, ready for `<img src>`, or `null` when there's none. It can only be changed through the [profile photo endpoints](#profile-photo-provider-only).
 
@@ -53,7 +131,11 @@ Request:
   "bio": "Gel and acrylic nails in Ellicott.",
   "business_name": "Nails by Jasmine",
   "instagram_handle": "@nailsbyjas",
-  "campus_area": "north_campus"
+  "campus_area": "north_campus",
+  "payment_methods": [{ "type": "venmo", "handle": "nailsbyjas" }, { "type": "cash" }],
+  "contact_methods": [{ "type": "phone", "value": "(716) 555-0123" }],
+  "work_address": "Ellicott Complex, Porter Hall",
+  "is_address_public": false
 }
 ```
 
@@ -70,11 +152,19 @@ Response `201`:
   "verification_status": "pending",
   "is_accepting_bookings": true,
   "campus_area": "north_campus",
+  "is_paused": false,
+  "closed_at": null,
+  "contact_methods": [{ "type": "phone", "value": "7165550123", "label": null }],
+  "work_address": "Ellicott Complex, Porter Hall",
+  "is_address_public": false,
+  "payment_methods": [{ "type": "cash", "handle": null }, { "type": "venmo", "handle": "@nailsbyjas" }],
   "created_at": "2026-11-05T18:20:00.000Z"
 }
 ```
 
-Errors: `400` invalid body, `409` `{ "error": "You already have a provider profile." }`.
+Errors: `400` invalid body, `409` `{ "error": "You already have a provider profile." }` (also when their business is shut down but can still be [reopened](#post-apiprovidersmereopen)).
+
+If the user's old business is past its [reopen window](#reopen-window-and-purge), it's purged right away and the new profile is created.
 
 ### GET /api/providers/me
 
@@ -91,13 +181,19 @@ The signed-in user's own profile: the same shape as the `POST` response, plus `r
   "verification_status": "pending",
   "is_accepting_bookings": true,
   "campus_area": "north_campus",
+  "is_paused": false,
+  "closed_at": null,
+  "contact_methods": [{ "type": "phone", "value": "7165550123", "label": null }],
+  "work_address": "Ellicott Complex, Porter Hall",
+  "is_address_public": false,
+  "payment_methods": [{ "type": "cash", "handle": null }, { "type": "venmo", "handle": "@nailsbyjas" }],
   "created_at": "2026-11-05T18:20:00.000Z",
   "rating_avg": 4.3,
   "review_count": 3
 }
 ```
 
-Errors: `404` `{ "error": "You don't have a provider profile yet." }`.
+Errors: `404` `{ "error": "You don't have a provider profile yet." }`, also when the business is past its [reopen window](#reopen-window-and-purge).
 
 ### PATCH /api/providers/me
 
@@ -111,11 +207,37 @@ Request:
 
 Response `200`: the full updated profile (same shape as the `POST` response).
 
-Errors: `400` invalid body or no fields, `404` no profile.
+Errors: `400` invalid body or no fields, `404` no profile (or the business is past its reopen window), `409` `is_paused` sent while the business is shut down.
+
+### POST /api/providers/me/close (provider only)
+
+Shuts the business down. In one database transaction it sets `closed_at` (kept if already set), sets `is_paused` to `true`, and cancels every booking of this provider that can still happen (all `requested` ones, and `confirmed` ones that haven't started) with `cancel_reason` `"Provider closed their business"`. Appointments that already started or ended, and reviews, are kept. Safe to call twice.
+
+Request (the person typed SHUT DOWN to confirm):
+
+```json
+{ "confirm": "SHUT DOWN" }
+```
+
+Response `200`: the full updated profile (same shape as the `POST /api/providers` response), with `closed_at` set.
+
+Errors: `400` missing or wrong `confirm`.
+
+It can be reopened for `CLOSED_RETENTION_DAYS` days (see [Reopen window and purge](#reopen-window-and-purge)). The app tells the provider: "Your profile is hidden and open bookings are cancelled. You have 7 days to reopen. After that, your business is deleted for good."
+
+### POST /api/providers/me/reopen
+
+Undoes a shutdown or pause: clears `closed_at` and sets `is_paused` to `false` (fine to call on an open business). Bookings cancelled at shutdown stay cancelled. No body. Response `200`: the full updated profile.
+
+Not marked provider only, so it can answer `410` for a business that's gone.
+
+Errors:
+- `404` `{ "error": "You don't have a provider profile yet." }`
+- `410` once the [reopen window](#reopen-window-and-purge) has passed, e.g. `{ "error": "It's been more than 7 days since you closed your business, so it was deleted. You can become a provider again." }`
 
 ### GET /api/providers/:id
 
-One provider's public profile, with their active services (`[]` if none). `:id` is the provider profile's `id`, not the user's. Never includes email, `user_id` or `clerk_user_id`.
+One provider's public profile, with their active services (`[]` if none). `:id` is the provider profile's `id`, not the user's. Never includes email, `user_id`, `clerk_user_id`, `payment_methods` (the handles), `contact_methods` or a private `work_address`.
 
 Response `200`:
 
@@ -130,6 +252,11 @@ Response `200`:
   "verification_status": "pending",
   "is_accepting_bookings": true,
   "campus_area": "north_campus",
+  "is_paused": false,
+  "is_closed": false,
+  "contact_types": ["phone"],
+  "payment_types": ["cash", "venmo"],
+  "work_address": null,
   "created_at": "2026-11-05T18:20:00.000Z",
   "rating_avg": 4.3,
   "review_count": 3,
@@ -158,11 +285,13 @@ Response `200`:
 
 `images` are the service's photos, cover first (see [Service photos](#service-photos-provider-only)).
 
+`contact_types` lists which kinds of contact the provider added, never the values: distinct, sorted A-Z, `[]` if none. Their UB email is always shared too, so show something like "Phone and email after they accept". `payment_types` lists which payment methods the provider takes, never the handles: distinct, in the order cash, card, cash_app, venmo, paypal, zelle, `[]` if none. `work_address` is `null` unless the provider made it public. All three are also in the `GET /api/providers` feed.
+
 Errors: `400` `:id` isn't a positive whole number, `404` `{ "error": "Provider not found." }` (also for rejected providers).
 
 ### GET /api/providers
 
-The browse feed. Lists every visible provider (not `rejected`) who has at least one active service, with a summary of their services. Same public fields as `GET /api/providers/:id`, without `services`, plus `categories`, `min_price` and `service_count`.
+The browse feed. Lists every visible provider (not `rejected`) who has at least one active service, with a summary of their services. Same public fields as `GET /api/providers/:id` (so no payment handles), without `services`, plus `categories`, `min_price` and `service_count`.
 
 Query parameters (all optional):
 
@@ -173,13 +302,13 @@ Query parameters (all optional):
 | `haircut` | Haircut audiences, comma-separated or repeated like `category`. Each must be `mens` or `womens`. `mens` counts `haircut` services whose `audience` is `mens` or `all`; `womens` counts those whose `audience` is `womens` or `all`. |
 | `min_price` | Number, 0 or more. Only services priced at or above it count. Can't be more than `max_price`. |
 | `max_price` | Number more than 0. Only services priced at or below it count. |
-| `area` | `north_campus` or `south_campus`. |
+| `area` | `north_campus`, `south_campus` or `both_campuses`. `north_campus` and `south_campus` also list `both_campuses` providers; `both_campuses` lists only those. |
 | `min_rating` | Number from 1 to 5. Only providers whose `rating_avg` is at least this are listed. Providers with no reviews are left out. |
 | `new_only` | `true` or `false` (default). When `true`, only providers created in the last 14 days are listed. |
 | `limit` | 1–50, default 20. |
 | `offset` | Default 0. |
 
-**Which providers are listed.** Call a provider's active services, limited, when `category` or `haircut` is given, to services that match at least one of them (a `category` in the list, OR a `haircut` service for a chosen audience), then to `price >= min_price` when `min_price` is given and `price <= max_price` when `max_price` is given (both inclusive), their *matching services*. A provider is listed only if they have at least one matching service, and, when `q` is given, `q` appears in their `business_name` or `full_name`, or in the `title` or `category` of one of their matching services. When `area` is given, only providers with that `campus_area` are listed (providers with no area are left out). When `min_rating` is given, it's compared with the rounded `rating_avg` the response shows, so a provider shown as `4.0` passes `min_rating=4`. When `new_only=true`, only providers whose `created_at` is less than 14 days before now are listed (the same rule as the browse page's "New" badge).
+**Which providers are listed.** Call a provider's active services, limited, when `category` or `haircut` is given, to services that match at least one of them (a `category` in the list, OR a `haircut` service for a chosen audience), then to `price >= min_price` when `min_price` is given and `price <= max_price` when `max_price` is given (both inclusive), their *matching services*. A provider is listed only if they have at least one matching service, and, when `q` is given, `q` appears in their `business_name` or `full_name`, or in the `title` or `category` of one of their matching services. When `area` is given, only providers with that `campus_area` (or `both_campuses`, for a North or South filter) are listed (providers with no area are left out). When `min_rating` is given, it's compared with the rounded `rating_avg` the response shows, so a provider shown as `4.0` passes `min_rating=4`. When `new_only=true`, only providers whose `created_at` is less than 14 days before now are listed (the same rule as the browse page's "New" badge). Paused and closed providers, and deleted accounts, are never listed.
 
 **Order.** A daily shuffle: providers are sorted by `md5(id || today's date)`, then `id`, where today's date is the date in `America/New_York` (`YYYY-MM-DD`). The order changes each day, and stays the same all day, so paging with `limit` and `offset` never repeats or skips a provider. Searches and filters use the same order. The order changes at midnight New York time, so someone paging across midnight may see a provider twice.
 
@@ -200,6 +329,11 @@ Response `200`:
       "verification_status": "pending",
       "is_accepting_bookings": true,
       "campus_area": "north_campus",
+      "is_paused": false,
+      "is_closed": false,
+      "contact_types": ["phone"],
+      "payment_types": ["cash", "venmo"],
+      "work_address": null,
       "created_at": "2026-11-05T18:20:00.000Z",
       "rating_avg": null,
       "review_count": 0,
@@ -337,7 +471,7 @@ Errors: `400` invalid id, `404` `{ "error": "Service not found." }` (same rule a
 
 ### GET /api/services
 
-Services for the browse page, newest first. Only active services, from providers who aren't rejected and are accepting bookings. Never includes emails, `user_id` or `clerk_user_id`.
+Services for the browse page, newest first. Only active services, from providers who aren't rejected, are accepting bookings, and aren't paused or closed. Never includes emails, `user_id` or `clerk_user_id`.
 
 Query parameters (all optional):
 
@@ -555,9 +689,31 @@ Errors: `400` `{ "error": "That key wasn't issued for your profile photo." }`, o
 
 Removes the profile photo and its file (`photo_url` becomes `null`). Fine to call when there's no photo. Response `200`: the full updated profile.
 
+### Account photo
+
+Any signed-in user (client or provider) can have one account photo. It's `photo_url` in [`GET /api/users/me`](#get-apiusersme-and-post-apiuserssync). Providers see it on incoming requests and upcoming bookings (see [Contact info](#contact-info)). Same flow, types and size limit as the profile photo.
+
+#### POST /api/users/me/photo/upload
+
+Step 1. Body: `{ "content_type": "image/jpeg", "size": 182044 }`. Response `200`: the upload response above, with a key under `users/<user id>/`.
+
+Errors: `400` invalid type or size.
+
+#### POST /api/users/me/photo
+
+Step 3. Body: `{ "key": "users/12/5c1d...e2.jpg" }`. Makes it the account photo. If there was an old photo, its file is deleted (best effort).
+
+Response `200`: the user (same shape as `GET /api/users/me`), with the new `photo_url`.
+
+Errors: `400` `{ "error": "That key wasn't issued for your account photo." }`, or the same upload/type/size errors as service photos.
+
+#### DELETE /api/users/me/photo
+
+Removes the account photo and its file (`photo_url` becomes `null`). Fine to call when there's no photo. Response `200`: the user.
+
 ### When photo storage isn't configured
 
-In local development, the six photo endpoints above answer `503` `{ "error": "Photo uploads aren't set up on this server. ..." }` until the `STORAGE_*` variables are set (see CONTRIBUTING.md). In production the server won't start without them.
+In local development, the nine photo endpoints above answer `503` `{ "error": "Photo uploads aren't set up on this server. ..." }` until the `STORAGE_*` variables are set (see CONTRIBUTING.md). In production the server won't start without them.
 
 ---
 
@@ -670,7 +826,7 @@ Show `label` to users. Send `start_at` back to the server when booking.
 Errors:
 - `400`: invalid id, `service_id` or `date`, or a date outside today to 60 days ahead.
 - `404`: `{ "error": "Provider not found." }`, or `{ "error": "Service not found for this provider." }` when the service is inactive or belongs to someone else.
-- `409`: `{ "error": "This provider isn't accepting bookings right now." }`
+- `409`: `{ "error": "This provider isn't taking bookings right now." }` when the provider is paused or closed, or `{ "error": "This provider isn't accepting bookings right now." }` when bookings are switched off.
 
 ---
 
@@ -679,12 +835,15 @@ Errors:
 ### Status rules
 
 ```
-                 accept (provider, before start)              complete (provider, after end)
+                 accept (provider, before start)            complete (provider, after start)
    requested ───────────────────────────────────▶ confirmed ─────────────────────────────▶ completed
       │  │                                            │
       │  └── decline (provider, any time) ──▶ declined │
       │                                               │
       └──────── cancel (client or provider, before start) ───────▶ cancelled
+
+   confirmed --confirm-completion (client, after end)----> completed
+   confirmed --report-not-completed (client, after end)--> cancelled
 ```
 
 | Action | From | To | Who | When |
@@ -692,10 +851,15 @@ Errors:
 | accept | `requested` | `confirmed` | provider | before `start_at` |
 | decline | `requested` | `declined` | provider | any time |
 | cancel | `requested` or `confirmed` | `cancelled` | client or provider | before `start_at` |
-| complete | `confirmed` | `completed` | provider | after `end_at` |
+| complete | `confirmed` | `completed` | provider | after `start_at` |
+| confirm-completion | `confirmed` | `completed` | client | after `end_at` |
+| report-not-completed | `confirmed` | `cancelled` | client | after `end_at` |
 
 - Any other change returns `409` with a message naming the current status, e.g. `"Only requested appointments can be accepted (this one is confirmed)."`
+- Times are compared in Postgres. `end_at` is `start_at` + the service's duration, set at booking.
+- `completed_by` records who completed it: `"provider"` (complete) or `"client"` (confirm-completion); `null` otherwise.
 - `no_show` exists in the schema but no endpoint sets it yet.
+- The system also cancels bookings, outside these rules: when a provider [shuts down](#post-apiprovidersmeclose-provider-only) and when an account is [deleted](#delete-apiusersme). Those get a `cancel_reason` (`"Provider closed their business"` or `"Account deleted"`). report-not-completed sets `"Student reported the appointment did not take place"`. It's `null` for ordinary cancels.
 - `requested` and `confirmed` appointments hold their time slot; the other statuses free it.
 
 Status-change endpoints return `404` `{ "error": "Appointment not found." }` when the appointment isn't yours. That's the same answer as for an appointment that doesn't exist.
@@ -714,7 +878,9 @@ Request:
   "start_at": "2026-11-16T10:00:00-05:00",
   "location_type": "campus_spot",
   "location_details": "Capen Hall, 2nd floor lounge",
-  "client_notes": "I have long hair."
+  "client_notes": "I have long hair.",
+  "client_contact_methods": [{ "type": "instagram", "value": "@samrivera" }],
+  "save_contact": true
 }
 ```
 
@@ -725,6 +891,10 @@ Request:
 | `location_type` | Required. `provider_place`, `client_place` or `campus_spot`. |
 | `location_details` | Optional. Up to 200 characters. |
 | `client_notes` | Optional. Up to 500 characters. |
+| `client_contact_methods` | Optional. A [contact list](#contact-info): how the provider can reach the client, besides their UB email. `[]` or leaving it out means none. (`client_contact_type`, `client_contact_value` and `client_contact_label` were removed; sending them is a `400`.) |
+| `save_contact` | Optional boolean. `true` also saves the same list as the account's contacts (`contact_methods` in `GET /api/users/me`), in the same transaction. Ignored when the list is empty or missing. |
+
+The list is copied onto the booking as `client_contact_methods` (`[]` when none was given). Later changes to the account's contacts don't change bookings already made.
 
 Response `201`:
 
@@ -742,6 +912,9 @@ Response `201`:
   "location_details": "Capen Hall, 2nd floor lounge",
   "client_notes": "I have long hair.",
   "is_paid": false,
+  "cancel_reason": null,
+  "completed_by": null,
+  "client_contact_methods": [{ "type": "instagram", "value": "samrivera", "label": null }],
   "created_at": "2026-11-05T20:00:00.000Z"
 }
 ```
@@ -749,10 +922,11 @@ Response `201`:
 In every appointment response, `start_at` and `end_at` are New York time with the offset, in the same format as the slots endpoint: `-05:00` in winter (EST), `-04:00` in summer (EDT). `created_at` stays in UTC (`Z`).
 
 Errors:
-- `400` invalid body
+- `400` invalid body (including an invalid contact list, listed under `client_contact_methods`)
 - `400` `{ "error": "You can't book your own service." }`
 - `400` `{ "error": "That time isn't available." }` when it isn't an open slot: wrong time, outside hours, already taken, under 2 hours away, or more than 60 days ahead
 - `404` `{ "error": "Service not found." }` (inactive, or the provider is rejected)
+- `409` `{ "error": "This provider isn't taking bookings right now." }` when the provider is paused or closed (checked again when the booking is saved, so a shutdown at the same moment can't let one through)
 - `409` `{ "error": "This provider isn't accepting bookings right now." }`
 - `409` `{ "error": "That time was just taken. Please pick another slot." }` when someone booked an overlapping time a moment earlier
 - `409` `{ "error": "You already have a booking that overlaps this time." }`
@@ -785,9 +959,12 @@ Response `200`:
       "location_type": "campus_spot",
       "location_details": "Capen Hall, 2nd floor lounge",
       "client_notes": "I have long hair.",
+      "cancel_reason": null,
       "created_at": "2026-11-05T20:00:00.000Z",
       "service": { "id": 3, "title": "Gel manicure", "category": "nails" },
-      "provider": { "id": 7, "full_name": "Jasmine Lee", "business_name": "Nails by Jasmine" }
+      "provider": { "id": 7, "full_name": "Jasmine Lee", "business_name": "Nails by Jasmine", "is_deleted": false },
+      "provider_payment_methods": null,
+      "provider_contact": null
     }
   ],
   "limit": 20,
@@ -795,11 +972,27 @@ Response `200`:
 }
 ```
 
+If the provider deleted their account, `provider.is_deleted` is `true`, `full_name` is `"Deleted user"` and `business_name` is `null`. If their business is past its [reopen window](#reopen-window-and-purge) (purged or not), it's the same but `full_name` is `"Deleted provider"`. Either way there's no contact or payment info. Don't link to their profile (it's a `404`). The same goes for `client` in `/incoming` (deleted accounts only).
+
+`provider_payment_methods` is how to pay the provider: their [payment methods](#payment-methods) with handles, e.g. `[{ "type": "cash", "handle": null }, { "type": "venmo", "handle": "@nailsbyjas" }]` (`[]` if none). It's only filled in when `status` is `confirmed` (and the provider's account isn't deleted), and is `null` otherwise (as in the `requested` example above). The status check happens in the database query, so handles are never sent for other statuses. (`provider_payment_info` was removed.)
+
+`provider_contact` is how to reach the provider. It's only filled in when `status` is `confirmed` (and the provider's account isn't deleted), and is `null` otherwise, also decided in the database query:
+
+```json
+"provider_contact": {
+  "email": "jlee@buffalo.edu",
+  "contacts": [{ "type": "phone", "value": "7165550123", "label": null }],
+  "work_address": "Ellicott Complex, Porter Hall"
+}
+```
+
+`email` is their UB email. `contacts` is their `contact_methods` (`[]` if none). `work_address` is only filled in when the booking's `location_type` is `provider_place` (even when the address isn't public), and is `null` otherwise or when not set.
+
 Errors: `400` invalid filters.
 
 ### GET /api/appointments/incoming (provider only)
 
-The caller's appointments as a provider. It takes the same filters and returns the same shape as `/mine`, but with `client` instead of `provider`. Only the client's name is included, never their email.
+The caller's appointments as a provider. It takes the same filters and returns the same shape as `/mine`, but with `client` instead of `provider` and no `provider_payment_methods` or `provider_contact`.
 
 ```json
 {
@@ -813,15 +1006,30 @@ The caller's appointments as a provider. It takes the same filters and returns t
       "location_type": "campus_spot",
       "location_details": "Capen Hall, 2nd floor lounge",
       "client_notes": "I have long hair.",
+      "cancel_reason": null,
       "created_at": "2026-11-05T20:00:00.000Z",
       "service": { "id": 3, "title": "Gel manicure", "category": "nails" },
-      "client": { "full_name": "Sam Rivera" }
+      "client": {
+        "full_name": "Sam Rivera",
+        "is_deleted": false,
+        "email": "srivera@buffalo.edu",
+        "contacts": [{ "type": "instagram", "value": "samrivera", "label": null }],
+        "photo_url": null
+      }
     }
   ],
   "limit": 20,
   "offset": 0
 }
 ```
+
+| `client` field | Meaning |
+|---|---|
+| `email` | The client's UB email, on every appointment from the moment the request arrives. |
+| `contacts` | The [contacts](#contact-info) they gave when booking (a copy, see `POST /api/appointments`), `[]` if none. Replaces the old `contact` field. |
+| `photo_url` | Their account photo's full URL, only while the appointment is `requested`, or `confirmed` and not over yet. `null` otherwise or when they have none. |
+
+If the client deleted their account: `full_name` is `"Deleted user"`, `is_deleted` is `true`, `email` and `photo_url` are `null`, and `contacts` is `[]`.
 
 ### POST /api/appointments/:id/accept (provider only)
 
@@ -831,9 +1039,13 @@ The caller's appointments as a provider. It takes the same filters and returns t
 
 ### POST /api/appointments/:id/cancel (client or provider)
 
-No request body. Each changes the status according to the table above.
+### POST /api/appointments/:id/confirm-completion (client only)
 
-Response `200`: the full updated appointment (same shape as the `POST /api/appointments` response), e.g. with `"status": "confirmed"`.
+### POST /api/appointments/:id/report-not-completed (client only)
+
+No request body. Each changes the status according to the table above. The two client-only endpoints are for the booking's client; anyone else gets `404`.
+
+Response `200`: the full updated appointment (same shape as the `POST /api/appointments` response, including `completed_by`), e.g. with `"status": "confirmed"`. `completed_by` is not in the `/mine` or `/incoming` list items. confirm-completion is safe to retry: on an already `completed` booking it returns `200` with the appointment unchanged.
 
 Errors: `400` invalid id, `404` not your appointment, `409` the change isn't allowed:
 
@@ -841,11 +1053,16 @@ Errors: `400` invalid id, `404` not your appointment, `409` the change isn't all
 { "error": "This appointment has already started, so it can't be cancelled." }
 ```
 
+Other `409` messages:
+- complete: `"This appointment hasn't started yet, so it can't be marked complete."`
+- confirm-completion: `"Only confirmed appointments can be confirmed as completed (this one is cancelled)."`, `"This appointment hasn't ended yet, so it can't be confirmed as completed."`
+- report-not-completed: `"This appointment hasn't ended yet, so it can't be reported as not completed."` (and the same "Only confirmed ..." form)
+
 ---
 
 ## Reviews
 
-A client can review an appointment once, after it's `completed`. A review's client and provider come from its appointment.
+A client can review an appointment once, after it's `completed`. A review's client and provider come from its appointment. Cancelled ones (including those reported as not completed) can't be reviewed.
 
 ### POST /api/reviews
 
@@ -880,10 +1097,11 @@ Errors:
 - `404` `{ "error": "Appointment not found." }` when it doesn't exist or you weren't its client.
 - `409` `{ "error": "You can only review completed appointments (this one is confirmed)." }`
 - `409` `{ "error": "You already reviewed this appointment." }`
+- `409` `{ "error": "This provider is no longer on Campus Glam." }` when the provider deleted their account or their business is past its [reopen window](#reopen-window-and-purge).
 
 ### GET /api/providers/:id/reviews
 
-A provider's reviews, newest first, with their rating summary. Same visibility as `GET /api/providers/:id`: rejected providers return `404`. Reviewers are shown as first name + last initial, never with ids or emails.
+A provider's reviews, newest first, with their rating summary. Same visibility as `GET /api/providers/:id`: rejected providers return `404`. Reviewers are shown as first name + last initial, never with ids or emails. A reviewer who deleted their account shows as `"Deleted user"`.
 
 Query parameters: `limit` (1�50, default 20) and `offset` (default 0).
 
@@ -936,3 +1154,73 @@ Response `200`:
   "offset": 0
 }
 ```
+
+A provider who deleted their account shows as `"Deleted user"`, and one whose business is past its [reopen window](#reopen-window-and-purge) as `"Deleted provider"`, both with `business_name` `null`.
+
+---
+
+## Account
+
+### GET /api/users/me and POST /api/users/sync
+
+Both return the signed-in user. `POST /api/users/sync` creates the row on first sign-in (`201`), otherwise returns it (`200`).
+
+```json
+{
+  "id": 12,
+  "clerk_user_id": "user_2abc",
+  "full_name": "Sam Rivera",
+  "email": "srivera@buffalo.edu",
+  "campus": "University at Buffalo",
+  "is_provider": false,
+  "deleted_at": null,
+  "photo_url": null,
+  "contact_methods": [{ "type": "instagram", "value": "samrivera", "label": null }],
+  "created_at": "2026-11-05T18:00:00.000Z",
+  "business_closed": null
+}
+```
+
+`photo_url` is the [account photo](#account-photo)'s full URL, or `null`. `contact_methods` is "How providers reach you" (a [contact list](#contact-info)), `[]` if none. It replaces the old `contact` field.
+
+`is_provider` is `true` only while the user has a provider profile that isn't past its [reopen window](#reopen-window-and-purge). `business_closed` is `{ "closed_at", "reopen_by" }` (timestamps) while their business is shut down and can still be reopened, otherwise `null`. The same shape is returned by `PATCH /api/users/me` and the account photo endpoints.
+
+### PATCH /api/users/me
+
+Sets or clears the account's contacts. `contact_methods` is required: a [contact list](#contact-info), `[]` clears it. Any other field (including the old `contact`) is a `400`.
+
+```json
+{ "contact_methods": [{ "type": "phone", "value": "716 555 0123" }] }
+```
+
+Response `200`: the user (same shape as `GET /api/users/me`), e.g. with `"contact_methods": [{ "type": "phone", "value": "7165550123", "label": null }]`. Bookings already made keep the contacts they were made with.
+
+Errors: `400` invalid contact list.
+
+### DELETE /api/users/me
+
+Deletes the signed-in user's own account. There's no id in the path: it's always the caller. Works for clients and providers.
+
+Request (the person typed DELETE to confirm):
+
+```json
+{ "confirm": "DELETE" }
+```
+
+What happens, in one database transaction:
+
+- Every booking that can still happen (all `requested` ones, and `confirmed` ones that haven't started) is cancelled with `cancel_reason` `"Account deleted"`, as client and as provider. Nothing blocks the deletion.
+- On the user's past bookings as a client, `location_details`, `client_notes` and the contact copy (`client_contact_methods`) are cleared.
+- The account photo and account contacts (`contact_methods`) are removed.
+- If they're a provider: their availability, service photos, profile photo, `contact_methods`, `payment_methods` and `work_address` are removed. Their services and profile are deleted if no appointment points at them; otherwise they're emptied and hidden, because past appointments still refer to them.
+- The users row stays (past appointments and reviews point at it), but its name is cleared and its email is replaced, so the address can sign up again.
+
+Past appointments and reviews are kept, so the other person keeps their history and providers keep their ratings. The deleted user appears as `"Deleted user"` everywhere.
+
+After the transaction, photo files are deleted from storage (best effort: a storage problem never fails the request), then the Clerk user is deleted.
+
+Response `200`: `{ "deleted": true }`. The client should then sign out.
+
+Errors:
+- `400` missing or wrong `confirm`.
+- `502` `{ "error": "Couldn't finish deleting your account. Try again." }`: the data is already removed but Clerk didn't delete the login. Calling this again is safe and finishes the job (a Clerk user that's already gone counts as done).

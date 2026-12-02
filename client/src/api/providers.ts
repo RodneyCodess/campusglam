@@ -53,8 +53,8 @@ export function listProviderReviews(
   );
 }
 
-// The signed-in user's own provider profile. Throws ApiError 404 if they
-// don't have one.
+// The signed-in user's own provider profile, including the private
+// payment_methods and contact_methods. Throws ApiError 404 if they don't have one.
 export function getMyProvider(api: Api): Promise<MyProviderProfile> {
   return api<MyProviderProfile>("/api/providers/me");
 }
@@ -83,6 +83,8 @@ export function createAppointment(
     location_type: input.location_type,
     location_details: input.location_details,
     client_notes: input.client_notes,
+    client_contact_methods: input.client_contact_methods,
+    save_contact: input.save_contact,
   };
   return api<Appointment>("/api/appointments", { method: "POST", body });
 }
@@ -107,5 +109,21 @@ export function updateMyProvider(
   return api<MyProviderProfile>("/api/providers/me", {
     method: "PATCH",
     body: changes,
+  });
+}
+
+// Shuts the business down (hidden, no new bookings, open bookings
+// cancelled). Returns the updated profile.
+export function closeMyBusiness(api: Api): Promise<MyProviderProfile> {
+  return api<MyProviderProfile>("/api/providers/me/close", {
+    method: "POST",
+    body: { confirm: "SHUT DOWN" },
+  });
+}
+
+// Undoes a shutdown or pause. Returns the updated profile.
+export function reopenMyBusiness(api: Api): Promise<MyProviderProfile> {
+  return api<MyProviderProfile>("/api/providers/me/reopen", {
+    method: "POST",
   });
 }

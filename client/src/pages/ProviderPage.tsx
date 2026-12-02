@@ -23,6 +23,7 @@ import {
   initials,
   isNewProvider,
 } from "../lib/format";
+import { describePaymentTypes } from "../lib/paymentRules";
 import "../styles/provider.css";
 import {
   CAMPUS_AREA_LABELS,
@@ -32,6 +33,8 @@ import {
 } from "../types/provider";
 
 const REVIEWS_PAGE_SIZE = 10;
+// Reviews shown before "Show more".
+const REVIEWS_PREVIEW = 3;
 const MAX_THUMBNAILS = 4;
 
 // /providers/:id. The profile is keyed by id so every bit of state (photo
@@ -153,12 +156,23 @@ function ProviderProfileView({
     provider !== null &&
     ownProviderId !== undefined &&
     ownProviderId === provider.id;
+  // Paused or shut down: the profile shows, with no Book buttons.
+  const notTakingBookings =
+    provider !== null && (provider.is_paused || provider.is_closed);
+  // "Cash, Card and Venmo"; "" when they listed none.
+  const paymentTypes = provider?.payment_types ?? [];
+  const accepts = describePaymentTypes(paymentTypes);
 
   // The Book button for a service row, or why there isn't one.
   function renderAction(service: ProviderService): ReactNode {
     // Nothing until we know whose profile this is, so a provider never sees
     // Book flash on their own page.
-    if (ownProviderId === undefined || isOwnProfile || !provider) {
+    if (
+      ownProviderId === undefined ||
+      isOwnProfile ||
+      !provider ||
+      notTakingBookings
+    ) {
       return null;
     }
     if (!provider.is_accepting_bookings) {
@@ -211,11 +225,34 @@ function ProviderProfileView({
         <>
           <ProviderHeader provider={provider} />
 
-          {!provider.is_accepting_bookings && (
-            <p className="provider-notice">Not accepting bookings right now.</p>
+          {notTakingBookings ? (
+            <p className="provider-notice">
+              This provider isn't taking bookings.
+            </p>
+          ) : (
+            !provider.is_accepting_bookings && (
+              <p className="provider-notice">
+                Not accepting bookings right now.
+              </p>
+            )
           )}
 
           {provider.bio && <p className="provider-bio">{provider.bio}</p>}
+
+          {/* Only sent when the provider made it public. */}
+          {provider.work_address?.trim() && (
+            <p className="provider-address">
+              <span className="provider-address-label">Address</span>
+              {provider.work_address.trim()}
+            </p>
+          )}
+
+          {accepts && (
+            <p className="provider-address">
+              <span className="provider-address-label">Accepts:</span>
+              {accepts}
+            </p>
+          )}
 
           <section
             className="provider-section"
@@ -224,6 +261,9 @@ function ProviderProfileView({
             <h2 id="provider-services-title" className="provider-section-title">
               Services
             </h2>
+            <p className="provider-payment-note">
+              Payment is made directly to the provider at the appointment.
+            </p>
             {isOwnProfile && provider.services.length > 0 && (
               <div className="provider-own-note">
                 <p>This is your profile.</p>
@@ -268,8 +308,12 @@ function ProviderProfileView({
             <BookingDialog
               key={booking.id}
               providerId={provider.id}
-              businessName={provider.business_name || provider.full_name}
+              businessName={
+                provider.business_name || provider.full_name || "Provider"
+              }
               service={booking}
+              contactTypes={provider.contact_types ?? []}
+              paymentTypes={paymentTypes}
               onClose={closeBooking}
             />
           )}
@@ -314,7 +358,7 @@ function BackLink() {
 
 function ProviderHeader({ provider }: { provider: ProviderProfile }) {
   const [photoFailed, setPhotoFailed] = useState(false);
-  const name = provider.business_name || provider.full_name;
+  const name = provider.business_name || provider.full_name || "Provider";
   const area = provider.campus_area
     ? CAMPUS_AREA_LABELS[provider.campus_area]
     : undefined;
@@ -452,6 +496,8 @@ function ReviewsSection({ providerId }: { providerId: number }) {
   const [request, setRequest] = useState({ offset: 0, attempt: 0 });
   const [loadingMore, setLoadingMore] = useState(false);
   const [loadMoreFailed, setLoadMoreFailed] = useState(false);
+  // First REVIEWS_PREVIEW reviews until "Show more" is pressed.
+  const [expanded, setExpanded] = useState(false);
 
   useEffect(() => {
     let stale = false;
@@ -506,6 +552,19 @@ function ReviewsSection({ providerId }: { providerId: number }) {
   }
 
   const hasMore = summary !== null && reviews.length < summary.review_count;
+  const shownReviews = expanded ? reviews : reviews.slice(0, REVIEWS_PREVIEW);
+  const canShowMore = expanded
+    ? hasMore
+    : reviews.length > REVIEWS_PREVIEW || hasMore;
+
+  function showMore() {
+    if (!expanded) {
+      setExpanded(true);
+      // Already have more than the preview: just show them.
+      if (reviews.length > REVIEWS_PREVIEW) return;
+    }
+    if (hasMore) loadMore();
+  }
 
   return (
     <section
@@ -541,18 +600,9 @@ function ReviewsSection({ providerId }: { providerId: number }) {
             <p className="provider-empty">No reviews yet.</p>
           ) : (
             <>
-              <p className="provider-rating-summary">
-                <Stars rating={Math.round(summary.rating_avg)} />
-                <span className="provider-rating-number">
-                  {summary.rating_avg.toFixed(1)}
-                </span>
-                <span className="provider-rating-count">
-                  {summary.review_count}{" "}
-                  {summary.review_count === 1 ? "review" : "reviews"}
-                </span>
-              </p>
+              {/* The average and count are in the header already. */}
               <ul className="provider-reviews">
-                {reviews.map((review) => (
+                {shownReviews.map((review) => (
                   <li key={review.id} className="provider-review">
                     <div className="provider-review-head">
                       <Stars rating={review.rating} />
@@ -580,19 +630,19 @@ function ReviewsSection({ providerId }: { providerId: number }) {
                   Couldn't load more reviews.
                 </p>
               )}
-              {hasMore && (
+              {canShowMore && (
                 <div className="provider-load-more">
                   <button
                     type="button"
                     className="provider-button provider-button--outline"
-                    onClick={loadMore}
+                    onClick={showMore}
                     disabled={loadingMore}
                   >
                     {loadingMore
                       ? "Loading…"
                       : loadMoreFailed
                         ? "Try again"
-                        : "Load more"}
+                        : "Show more"}
                   </button>
                 </div>
               )}

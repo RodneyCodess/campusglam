@@ -9,6 +9,11 @@ interface ConfirmDialogProps {
   confirmLabel: string;
   // The button that closes without doing anything.
   cancelLabel?: string;
+  // For actions that can't be undone: the person must type this word (e.g.
+  // "DELETE") before the confirm button works.
+  confirmWord?: string;
+  // Confirm button in the error color.
+  danger?: boolean;
   // Runs when the person confirms. If it throws, the error is shown in the
   // dialog and it stays open; if it resolves, the dialog closes.
   onConfirm: () => Promise<void>;
@@ -23,13 +28,21 @@ export default function ConfirmDialog({
   children,
   confirmLabel,
   cancelLabel = "Go back",
+  confirmWord,
+  danger = false,
   onConfirm,
   onClose,
 }: ConfirmDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
+  const typedId = useId();
   const [working, setWorking] = useState(false);
+  // Set before the first await, so a fast double-click can't run it twice
+  // (the disabled button only takes effect on the next render).
+  const runningRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
+  const [typed, setTyped] = useState("");
+  const typedOk = !confirmWord || typed.trim() === confirmWord;
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -43,6 +56,8 @@ export default function ConfirmDialog({
   }
 
   async function confirm() {
+    if (runningRef.current || !typedOk) return;
+    runningRef.current = true;
     setWorking(true);
     setError(null);
     try {
@@ -52,6 +67,8 @@ export default function ConfirmDialog({
     } catch (err) {
       setError(errorMessage(err));
       setWorking(false);
+    } finally {
+      runningRef.current = false;
     }
   }
 
@@ -77,6 +94,32 @@ export default function ConfirmDialog({
           {title}
         </h2>
         {children && <div className="confirm-body">{children}</div>}
+        {confirmWord && (
+          <div className="confirm-type">
+            <label htmlFor={typedId} className="confirm-type-label">
+              Type {confirmWord} to confirm
+            </label>
+            <input
+              id={typedId}
+              className="confirm-type-input"
+              type="text"
+              value={typed}
+              onChange={(event) => setTyped(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  void confirm();
+                }
+              }}
+              disabled={working}
+              autoComplete="off"
+              autoCapitalize="characters"
+              autoCorrect="off"
+              spellCheck={false}
+              autoFocus
+            />
+          </div>
+        )}
         <p className="confirm-error" role="alert">
           {error}
         </p>
@@ -86,15 +129,15 @@ export default function ConfirmDialog({
             className="confirm-button confirm-button--outline"
             onClick={close}
             disabled={working}
-            autoFocus
+            autoFocus={!confirmWord}
           >
             {cancelLabel}
           </button>
           <button
             type="button"
-            className="confirm-button"
+            className={`confirm-button${danger ? " confirm-button--danger" : ""}`}
             onClick={() => void confirm()}
-            disabled={working}
+            disabled={working || !typedOk}
           >
             {working ? "Working…" : confirmLabel}
           </button>

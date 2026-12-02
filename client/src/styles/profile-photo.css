@@ -113,6 +113,17 @@
   color: var(--error);
 }
 
+/* Become a provider (components/NewProfilePhoto.tsx): first item in the
+   profile form, which already spaces its children. */
+.pphoto--new {
+  margin: 0;
+}
+
+/* A finger-sized tap target on phones; it still looks like a text link. */
+.pphoto--new .pphoto-remove {
+  min-height: 40px;
+}
+
 @media (max-width: 599px) {
   .pphoto {
     align-items: flex-start;

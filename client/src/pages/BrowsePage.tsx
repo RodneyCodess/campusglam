@@ -12,7 +12,6 @@ import {
 } from "../lib/format";
 import "../styles/browse.css";
 import {
-  CAMPUS_AREAS,
   CAMPUS_AREA_LABELS,
   type CampusArea,
   type ProviderListItem,
@@ -24,6 +23,10 @@ const PRICE_DEBOUNCE_MS = 300;
 const PRICE_MAX_LENGTH = 8; // room for "1000.00"
 const SEARCH_MIN = 2;
 const SEARCH_MAX = 50;
+
+// The Location filter's choices. No "both" choice: the server already
+// includes providers who serve both campuses under each one.
+const FILTER_AREAS: readonly CampusArea[] = ["north_campus", "south_campus"];
 
 // The Service filter's chips, in display order. Each one is a value of a
 // GET /api/providers list parameter: `haircut` (mens, womens) or `category`
@@ -120,8 +123,10 @@ function priceToText(value: number | null): string {
 // Reads the filters from the URL, ignoring values the UI can't show.
 function readFilters(params: URLSearchParams) {
   const q = (params.get("q") ?? "").slice(0, SEARCH_MAX);
+  // Only North or South; anything else (area=both_campuses, old values)
+  // means any area.
   const rawArea = params.get("area");
-  const area = CAMPUS_AREAS.includes(rawArea as CampusArea)
+  const area = FILTER_AREAS.includes(rawArea as CampusArea)
     ? (rawArea as CampusArea)
     : null;
   // A hand-edited URL with a bad price range is ignored (all prices).
@@ -532,7 +537,7 @@ export default function BrowsePage() {
               onChange={(event) => updateParams({ area: event.target.value })}
             >
               <option value="">Any area</option>
-              {CAMPUS_AREAS.map((value) => (
+              {FILTER_AREAS.map((value) => (
                 <option key={value} value={value}>
                   {CAMPUS_AREA_LABELS[value]}
                 </option>
@@ -546,9 +551,9 @@ export default function BrowsePage() {
               <div className="browse-price-field">
                 <label
                   htmlFor="browse-min-price"
-                  className="browse-price-label"
+                  className="browse-visually-hidden"
                 >
-                  Min
+                  Minimum price
                 </label>
                 <div className="browse-price-input-wrap">
                   <span className="browse-price-currency" aria-hidden="true">
@@ -559,7 +564,7 @@ export default function BrowsePage() {
                     className="browse-price-input"
                     type="text"
                     inputMode="decimal"
-                    placeholder="Any"
+                    placeholder="Min"
                     autoComplete="off"
                     maxLength={PRICE_MAX_LENGTH}
                     value={minText}
@@ -578,9 +583,9 @@ export default function BrowsePage() {
               <div className="browse-price-field">
                 <label
                   htmlFor="browse-max-price"
-                  className="browse-price-label"
+                  className="browse-visually-hidden"
                 >
-                  Max
+                  Maximum price
                 </label>
                 <div className="browse-price-input-wrap">
                   <span className="browse-price-currency" aria-hidden="true">
@@ -591,7 +596,7 @@ export default function BrowsePage() {
                     className="browse-price-input"
                     type="text"
                     inputMode="decimal"
-                    placeholder="Any"
+                    placeholder="Max"
                     autoComplete="off"
                     maxLength={PRICE_MAX_LENGTH}
                     value={maxText}
@@ -770,7 +775,7 @@ function ProviderCard({
   // Categories matching the selected filters; their pills go first.
   pillPriority: readonly string[];
 }) {
-  const name = provider.business_name || provider.full_name;
+  const name = provider.business_name || provider.full_name || "Provider";
   const isNew = isNewProvider(provider.created_at);
   // Matching categories first, then the server's order (stable sort).
   const ordered = [...provider.categories].sort(

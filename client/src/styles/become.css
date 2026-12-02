@@ -1,8 +1,9 @@
 /* Become a provider (/become-a-provider). Colors and fonts come from
    theme.css. */
 
+/* One centered column, so steps never stretch across a wide screen. */
 .become {
-  max-width: 760px;
+  max-width: 720px;
   margin: 0 auto;
   color: var(--ivory);
   line-height: 1.5;
@@ -21,7 +22,7 @@
 }
 
 .become-header {
-  margin-bottom: 28px;
+  margin-bottom: 40px;
 }
 
 .become-eyebrow {
@@ -33,64 +34,60 @@
   color: var(--gold);
 }
 
-/* Progress: 1 Profile — 2 Services — 3 Hours */
-.become-steps {
+/* "Step 2 of 4" and a thin bar. */
+.become-progress {
   display: flex;
-  flex-wrap: wrap;
-  gap: 8px 28px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
+  flex-direction: column;
+  gap: 10px;
 }
 
-.become-step {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
+.become-progress-text {
+  margin: 0;
+  font-size: 0.9375rem;
   color: var(--stone);
 }
 
-.become-step-number {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  border: 1px solid var(--line);
-  border-radius: 50%;
-  font-size: 0.875rem;
-  font-weight: 600;
+.become-progress-track {
+  height: 4px;
+  border-radius: 999px;
+  background: var(--line);
+  overflow: hidden;
 }
 
-.become-step[aria-current="step"] {
-  color: var(--ivory);
-  font-weight: 600;
-}
-
-.become-step[aria-current="step"] .become-step-number {
-  border-color: var(--gold);
+.become-progress-fill {
+  height: 100%;
+  border-radius: inherit;
   background: var(--gold);
-  color: var(--ink);
+  transition: width 0.2s ease;
 }
 
-.become-step--done .become-step-number {
-  border-color: var(--gold);
-  color: var(--gold);
+@media (prefers-reduced-motion: reduce) {
+  .become-progress-fill {
+    transition: none;
+  }
 }
 
-.become-panel {
-  padding: 28px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--ink);
+.become-panel[hidden] {
+  display: none;
+}
+
+/* One step's fields: plenty of room between groups. */
+.become-form {
+  display: flex;
+  flex-direction: column;
+  gap: 40px;
 }
 
 .become-title {
-  margin: 0;
+  margin: 0 0 32px;
   font-family: var(--font-display);
   font-weight: 500;
   font-size: 2.5rem;
   line-height: 1.1;
+}
+
+.become-title:has(+ .become-lead) {
+  margin-bottom: 0;
 }
 
 .become-title:focus {
@@ -98,8 +95,17 @@
 }
 
 .become-lead {
-  margin: 8px 0 24px;
+  margin: 8px 0 32px;
   color: var(--stone);
+}
+
+/* "We couldn't upload your photo" on the services step. */
+.become-notice {
+  margin: 0 0 24px;
+  padding: 12px 16px;
+  border: 1px solid var(--gold-pressed);
+  border-radius: 10px;
+  color: var(--champagne);
 }
 
 .become-footer {
@@ -108,14 +114,33 @@
   align-items: center;
   justify-content: flex-end;
   gap: 12px 16px;
-  margin-top: 28px;
-  padding-top: 20px;
-  border-top: 1px solid var(--line);
+  margin-top: 40px;
+}
+
+/* Inside a step's form the form's gap already spaces it. */
+.become-form > .become-footer {
+  margin-top: 0;
+}
+
+/* Back sits on the left, away from the main button. */
+.become-footer > .become-back,
+.hours-actions > .become-back {
+  margin-right: auto;
 }
 
 .become-hint {
   margin: 0;
   color: var(--stone);
+}
+
+.become-error {
+  margin: 0;
+  font-size: 0.9375rem;
+  color: var(--error);
+}
+
+.become-error:empty {
+  display: none;
 }
 
 .become-button {
@@ -140,31 +165,59 @@
   opacity: 0.5;
 }
 
-.become-button--outline {
+/* Back and "Skip for now": quiet, so the gold button is the only main
+   action on each step. */
+.become-back,
+.become-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  padding: 0 24px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
   background: transparent;
-  color: var(--gold);
+  color: var(--ivory);
+  font-weight: 500;
 }
 
-.become-button--outline:hover:not(:disabled) {
-  border-color: var(--champagne);
-  background: transparent;
-  color: var(--champagne);
+.become-back:hover:not(:disabled),
+.become-secondary:hover:not(:disabled) {
+  border-color: var(--stone);
+}
+
+.become-back:disabled {
+  opacity: 0.5;
 }
 
 @media (max-width: 599px) {
-  .become-panel {
-    padding: 20px 16px;
-  }
-
   .become-title {
     font-size: 2rem;
   }
 
-  .become-steps {
-    gap: 8px 16px;
+  .become-footer .become-button,
+  .become-footer .become-back {
+    flex: 1;
   }
 
-  .become-footer .become-button {
-    flex: 1;
+  /* On phones the hint takes its own line above the buttons. */
+  .become-footer .become-hint {
+    flex-basis: 100%;
+    order: -1;
+  }
+}
+
+/* Desktop: slightly larger type and a little more room. */
+@media (min-width: 900px) {
+  .become {
+    font-size: 1.0625rem;
+  }
+
+  .become-title {
+    font-size: 2.75rem;
+  }
+
+  .become-header {
+    margin-bottom: 48px;
   }
 }

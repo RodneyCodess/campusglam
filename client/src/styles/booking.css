@@ -44,8 +44,7 @@ html:has(.booking-dialog[open]) {
   align-items: flex-start;
   justify-content: space-between;
   gap: 16px;
-  padding-bottom: 20px;
-  border-bottom: 1px solid var(--line);
+  padding-bottom: 8px;
 }
 
 .booking-eyebrow {
@@ -74,8 +73,8 @@ html:has(.booking-dialog[open]) {
 
 .booking-close {
   flex: none;
-  width: 40px;
-  height: 40px;
+  width: 44px;
+  height: 44px;
   border: 1px solid var(--line);
   border-radius: 50%;
   background: transparent;
@@ -99,14 +98,14 @@ html:has(.booking-dialog[open]) {
 
 .booking-fieldset {
   min-width: 0;
-  margin: 0;
-  padding: 22px 0;
+  margin: 32px 0 0;
+  padding: 0;
   border: none;
-  border-bottom: 1px solid var(--line);
 }
 
-/* Section headings (DATE, TIME, WHERE, NOTES): 22px of space above (the
-   section's padding), 12px below. */
+/* Section headings (DATE, TIME, WHERE, NOTES): 32px of space above (the
+   section's margin; sections are set apart by space, not lines), 12px
+   below. */
 .booking-label {
   display: block;
   margin: 0 0 12px;
@@ -151,6 +150,30 @@ legend.booking-label + * {
   color: var(--gold);
 }
 
+/* One short line of help under a field. */
+.booking-help {
+  margin: 8px 0 0;
+  font-size: 0.875rem;
+  color: var(--stone);
+}
+
+/* "Save to my account" */
+.booking-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  margin-top: 4px;
+  cursor: pointer;
+}
+
+.booking-check input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--gold);
+}
+
 .booking-hint {
   margin: 8px 0 0;
   font-size: 0.875rem;
@@ -165,7 +188,7 @@ legend.booking-label + * {
 }
 
 .booking-chip {
-  min-height: 36px;
+  min-height: 44px;
   padding: 0 14px;
   border: 1px solid var(--line);
   border-radius: 999px;
@@ -241,7 +264,7 @@ legend.booking-label + * {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  min-height: 40px;
+  min-height: 44px;
   padding: 0 14px;
   border: 1px solid var(--line);
   border-radius: 999px;
@@ -278,7 +301,7 @@ legend.booking-label + * {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  padding-top: 20px;
+  margin-top: 36px;
 }
 
 .booking-summary {
@@ -339,6 +362,12 @@ legend.booking-label + * {
 
 .booking-submit {
   width: 100%;
+}
+
+/* "Pay your provider directly at the appointment. They take ..." */
+.booking-pay {
+  margin: 0;
+  font-size: 0.9375rem;
 }
 
 .booking-payment-note {

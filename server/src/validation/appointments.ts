@@ -1,9 +1,16 @@
 import { z } from "zod";
 import { APPOINTMENT_STATUSES, LOCATION_TYPES } from "../lib/appointmentStatus";
 import { idParamSchema, optionalText, paginationFields } from "./common";
+import { contactListSchema } from "./contact";
 
 // POST /api/appointments. client_id, provider_id, end_at, price and status
 // are set by the server, so sending them is a 400.
+//
+// client_contact_methods: how the provider can reach the client, up to 3
+// contacts with the same rules as a provider's contact_methods. Optional
+// (the provider always gets the client's UB email); [] or leaving it out
+// means none. The booking keeps its own copy.
+// save_contact: also save the same list as the account's contacts.
 export const createAppointmentSchema = z.strictObject({
   service_id: z
     .number({
@@ -23,6 +30,8 @@ export const createAppointmentSchema = z.strictObject({
   }),
   location_details: optionalText(200, "Location details"),
   client_notes: optionalText(500, "Notes"),
+  client_contact_methods: contactListSchema.optional(),
+  save_contact: z.boolean("save_contact must be true or false").optional(),
 });
 
 // ?status=&when=upcoming|past&limit=&offset= for /mine and /incoming.
