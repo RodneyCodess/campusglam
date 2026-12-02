@@ -5,6 +5,11 @@ users,full_name,text,Yes,,The user's name
 users,email,text,Yes,Unique,Must be a school email (e.g. ends in .edu)
 users,campus,text,Yes,Default 'University at Buffalo',Which university the student attends; used to filter the marketplace
 users,is_provider,boolean,Yes,Default false,True if the user has a provider profile. Must stay in sync with provider_profiles
+users,contact_type,text,No,Unused,"Old single contact. Copied into contact_methods by migration 20261206120000; the API no longer reads or writes it"
+users,contact_value,text,No,Unused,Old single contact value (see contact_type)
+users,contact_label,text,No,Unused,Old single contact label (see contact_type)
+users,contact_methods,jsonb,Yes,"Default []. A JSON array of {type, value, label}, same rules as provider_profiles.contact_methods (checked in the backend). Added by migration 20261206120000","How providers reach this person, besides their UB email (""How providers reach you"")"
+users,photo_url,text,No,"Set only through the /api/users/me/photo endpoints","Storage key of the account photo, e.g. 'users/12/<uuid>.jpg' (the API builds the URL)"
 users,created_at,timestamp,Yes,Default now(),Set automatically when the row is created
 ,,,,,
 provider_profiles,id,integer (auto-increment),Yes,Primary key,Unique number for each profile
@@ -15,6 +20,12 @@ provider_profiles,photo_url,text,No,"Set only through the /api/providers/me/phot
 provider_profiles,instagram_handle,text,No,,Instagram or other social handle
 provider_profiles,verification_status,text,Yes,"Default 'pending'. One of: pending, verified, rejected",Whether the team has approved this provider
 provider_profiles,is_accepting_bookings,boolean,Yes,Default true,False when the provider isn't taking clients right now
+provider_profiles,campus_area,text,No,"One of: north_campus, south_campus, both_campuses (CHECK; it also still allows downtown and off_campus, which the API no longer accepts)","Where the provider works; both_campuses = North and South Campus. Used by the browse area filter"
+provider_profiles,payment_methods,jsonb,Yes,"Default []. A JSON array of {type, handle}; type one of: cash, card, cash_app, venmo, paypal, zelle. Each type at most once; handle null for cash and card (checked in the backend). Added by migration 20261204120000","How the provider takes payment. Types are public; handles only reach clients on confirmed bookings"
+provider_profiles,payment_info,text,No,Unused,"Old free-text payment info. Replaced by payment_methods; the API no longer reads or writes it"
+provider_profiles,contact_methods,jsonb,Yes,"Default []. A JSON array of {type, value, label}, at most 3 (checked in the backend)",Private. How clients reach the provider after they accept (the UB email is added automatically)
+provider_profiles,work_address,text,No,Up to 200 characters,Where the provider works
+provider_profiles,is_address_public,boolean,Yes,Default false,"True: work_address is on the public profile. False: only clients with a confirmed provider_place booking see it"
 provider_profiles,created_at,timestamp,Yes,Default now(),Set automatically when the row is created
 ,,,,,
 services,id,integer (auto-increment),Yes,Primary key,Unique number for each service
@@ -53,6 +64,11 @@ appointments,location_type,text,Yes,"One of: provider_place, client_place, campu
 appointments,location_details,text,No,,"Specifics, e.g. room number or meeting spot"
 appointments,client_notes,text,No,,"Notes for the provider, e.g. 'I have long hair' or allergies"
 appointments,is_paid,boolean,Yes,Default false,Whether the client has paid
+appointments,client_contact_type,text,No,Unused,"Old single contact copy. Copied into client_contact_methods by migration 20261206120000; the API no longer reads or writes it"
+appointments,client_contact_value,text,No,Unused,Old single contact copy value (see client_contact_type)
+appointments,client_contact_label,text,No,Unused,Old single contact copy label (see client_contact_type)
+appointments,client_contact_methods,jsonb,Yes,"Default []. A JSON array of {type, value, label}, same rules as users.contact_methods. Added by migration 20261206120000","Copy of the contacts the client gave when booking, so later account edits don't change it. Cleared when the client deletes their account"
+appointments,completed_by,text,No,"One of: client, provider (CHECK). Null unless completed","Who marked it completed: provider (Mark complete, after start) or client (confirmed it after the end). Null for appointments completed before this column existed"
 appointments,created_at,timestamp,Yes,Default now(),Set automatically when the row is created
 appointments,(table rule),,,,"No two requested or confirmed appointments for the same provider can overlap. Declined, cancelled, and no_show don't block the slot. Enforced with a Postgres exclusion constraint"
 appointments,(table rule),,,,Same rule for the client: no overlapping requested or confirmed appointments

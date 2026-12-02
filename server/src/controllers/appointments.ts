@@ -44,6 +44,8 @@ function withNewYorkTimes<T extends { start_at: Date; end_at: Date }>(
   };
 }
 const TIME_NOT_AVAILABLE = "That time isn't available.";
+const PROVIDER_NOT_TAKING_BOOKINGS =
+  "This provider isn't taking bookings right now.";
 
 // Postgres error 23P01 = an exclusion constraint refused the row. Ours
 // stop two requested/confirmed appointments overlapping for the same
@@ -66,7 +68,9 @@ function overlapMessage(err: unknown): string | null {
 
 // POST /api/appointments
 // A client requests a booking. Everything except the client's own choices
-// (service, time, location, notes) is decided here, not taken from the body.
+// (service, time, location, notes, contact) is decided here, not taken from
+// the body. The contact is copied onto the booking, so later account edits
+// don't change it.
 export async function createAppointment(
   req: Request,
   res: Response,
@@ -88,6 +92,11 @@ export async function createAppointment(
     }
     if (service.provider_user_id === clientId) {
       res.status(400).json({ error: "You can't book your own service." });
+      return;
+    }
+    // Server-enforced, whatever the client shows.
+    if (service.is_paused || service.closed_at) {
+      res.status(409).json({ error: PROVIDER_NOT_TAKING_BOOKINGS });
       return;
     }
     if (!service.is_accepting_bookings) {
@@ -131,18 +140,28 @@ export async function createAppointment(
     }
 
     try {
-      const appointment = await insertAppointment({
-        client_id: clientId,
-        provider_id: service.provider_id,
-        service_id: service.id,
-        start_at: startAt.toJSDate(),
-        end_at: startAt.plus({ minutes: service.duration_min }).toJSDate(),
-        // Copied now, so later price changes don't rewrite this booking.
-        price: service.price,
-        location_type: body.location_type,
-        location_details: body.location_details ?? null,
-        client_notes: body.client_notes ?? null,
-      });
+      const contacts = body.client_contact_methods ?? [];
+      const appointment = await insertAppointment(
+        {
+          client_id: clientId,
+          provider_id: service.provider_id,
+          service_id: service.id,
+          start_at: startAt.toJSDate(),
+          end_at: startAt.plus({ minutes: service.duration_min }).toJSDate(),
+          // Copied now, so later price changes don't rewrite this booking.
+          price: service.price,
+          location_type: body.location_type,
+          location_details: body.location_details ?? null,
+          client_notes: body.client_notes ?? null,
+          client_contact_methods: contacts,
+        },
+        { saveContact: contacts.length > 0 && Boolean(body.save_contact) },
+      );
+      if (!appointment) {
+        // Paused, closed or deleted after the checks above.
+        res.status(409).json({ error: PROVIDER_NOT_TAKING_BOOKINGS });
+        return;
+      }
       res.status(201).json(withNewYorkTimes(appointment));
     } catch (err) {
       // Someone else booked an overlapping time between our slot check
@@ -211,13 +230,16 @@ export async function listIncomingAppointments(
   }
 }
 
-// Shared by accept/decline/complete/cancel: try the conditional UPDATE;
-// if it matched nothing, look the appointment up only to pick 404 vs 409.
+// Shared by every status change: try the conditional UPDATE; if it
+// matched nothing, look the appointment up only to pick 404 vs 409.
+// alreadyDone: a status that means "this already happened", answered 200
+// with the row unchanged, so retrying is safe.
 async function changeStatus(
   req: Request,
   res: Response,
   action: TransitionAction,
   owner: AppointmentOwner,
+  alreadyDone?: string,
 ) {
   const parsedId = appointmentIdSchema.safeParse(req.params.id);
   if (!parsedId.success) {
@@ -234,6 +256,10 @@ async function changeStatus(
   const current = await findOwnedAppointment(parsedId.data, owner);
   if (!current) {
     res.status(404).json({ error: APPOINTMENT_NOT_FOUND });
+    return;
+  }
+  if (alreadyDone && current.status === alreadyDone) {
+    res.json(withNewYorkTimes(current));
     return;
   }
   res.status(409).json({ error: explainRefusedTransition(action, current) });
@@ -254,8 +280,39 @@ function providerAction(action: TransitionAction) {
 export const acceptAppointment = providerAction("accept");
 // POST /api/appointments/:id/decline  requested -> declined
 export const declineAppointment = providerAction("decline");
-// POST /api/appointments/:id/complete confirmed -> completed (after end)
+// POST /api/appointments/:id/complete confirmed -> completed (after start)
 export const completeAppointment = providerAction("complete");
+
+// Client-only actions: the appointment must be the signed-in user's own
+// booking (anyone else gets a 404).
+function clientAction(action: TransitionAction, alreadyDone?: string) {
+  return async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      await changeStatus(
+        req,
+        res,
+        action,
+        { clientId: req.user!.id },
+        alreadyDone,
+      );
+    } catch (err) {
+      next(err);
+    }
+  };
+}
+
+// POST /api/appointments/:id/confirm-completion
+// confirmed -> completed (after end), when the provider didn't mark it.
+// Calling it again on a completed booking is a 200 with no change.
+export const confirmCompletion = clientAction(
+  "confirm_completion",
+  "completed",
+);
+
+// POST /api/appointments/:id/report-not-completed
+// confirmed -> cancelled (after end), with CANCEL_REASONS.notCompleted.
+// Cancelled bookings can't be reviewed.
+export const reportNotCompleted = clientAction("report_not_completed");
 
 // POST /api/appointments/:id/cancel
 // The client or the provider of the appointment may cancel.

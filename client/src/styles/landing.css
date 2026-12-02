@@ -52,6 +52,15 @@ body:has(.landing) {
 }
 
 /* Shared content column: full-bleed backgrounds, content capped at 1800px */
+/* "Your account was deleted." (after deleting an account) */
+.landing-notice {
+  margin: 16px 0 0;
+  padding: 12px 16px;
+  border: 1px solid var(--gold-pressed);
+  border-radius: 10px;
+  color: var(--champagne);
+}
+
 .landing-container {
   width: 100%;
   max-width: calc(var(--landing-max) + 2 * var(--landing-edge));
@@ -244,7 +253,7 @@ body:has(.landing) {
   min-height: 100svh;
   padding-block: clamp(64px, 8vw, 200px);
   border-top: 1px solid var(--landing-line-section);
-  background: var(--black);
+  background: var(--ink);
 }
 
 .landing-split-inner {

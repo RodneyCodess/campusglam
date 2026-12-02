@@ -41,6 +41,12 @@ export async function createReview(
       res.status(404).json({ error: "Appointment not found." });
       return;
     }
+    if (appointment.provider_deleted) {
+      res
+        .status(409)
+        .json({ error: "This provider is no longer on Campus Glam." });
+      return;
+    }
     if (appointment.status !== "completed") {
       res.status(409).json({
         error: `You can only review completed appointments (this one is ${appointment.status}).`,

@@ -6,6 +6,7 @@ import { clerkMiddleware } from "@clerk/express";
 import cors from "cors";
 import express from "express";
 import { db } from "./db/knex";
+import { purgeClosedProviders } from "./db/purge";
 import { appointmentsRouter } from "./routes/appointments";
 import { availabilityRouter } from "./routes/availability";
 import { healthRouter } from "./routes/health";
@@ -43,6 +44,30 @@ app.use(errorHandler);
 const server = app.listen(env.port, () => {
   console.log(`Server listening on http://localhost:${env.port}`);
 });
+
+// Deletes shut-down businesses past their reopen window (db/purge.ts): once
+// now, then every 6 hours. Safe with several server copies running (each
+// provider is locked with SKIP LOCKED). unref() so the timer alone never
+// keeps Node running. Logs counts only.
+const PURGE_EVERY_MS = 6 * 60 * 60 * 1000;
+
+async function runPurge() {
+  try {
+    const { purged, skipped, failed } = await purgeClosedProviders();
+    if (purged + skipped + failed > 0) {
+      console.log(
+        `Closed-business purge: ${purged} purged, ${skipped} skipped, ${failed} failed.`,
+      );
+    }
+  } catch (err) {
+    console.error(
+      `Closed-business purge failed: ${err instanceof Error ? err.message : "unknown error"}`,
+    );
+  }
+}
+
+void runPurge();
+setInterval(() => void runPurge(), PURGE_EVERY_MS).unref();
 
 // Clean shutdown. ECS (and `docker stop`) sends SIGTERM, waits (30 seconds
 // on ECS), then force-kills. Without a handler, Node running as a

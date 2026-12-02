@@ -100,6 +100,47 @@ html:has(.confirm-dialog[open]) {
   color: var(--champagne);
 }
 
+/* Type-to-confirm (confirmWord) */
+.confirm-type {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 16px;
+}
+
+.confirm-type-label {
+  font-size: 0.9375rem;
+  color: var(--ivory);
+}
+
+.confirm-type-input {
+  width: 100%;
+  box-sizing: border-box;
+  font-size: 1rem; /* 16px+ stops iPhones zooming in */
+}
+
+/* For actions that can't be undone */
+/* Irreversible actions (shut down, delete account): red text and outline,
+   no gold. */
+.confirm-button--danger {
+  border-color: var(--error);
+  background: transparent;
+  color: var(--error);
+}
+
+.confirm-button--danger:hover:not(:disabled) {
+  border-color: var(--error);
+  background: transparent;
+  color: var(--error);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.confirm-button--danger:focus-visible {
+  outline: 2px solid var(--error);
+  outline-offset: 2px;
+}
+
 @media (max-width: 599px) {
   .confirm-actions .confirm-button {
     flex: 1;

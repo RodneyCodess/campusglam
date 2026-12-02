@@ -124,6 +124,12 @@ export async function getProviderSlots(
       res.status(404).json({ error: PROVIDER_NOT_FOUND });
       return;
     }
+    if (provider.is_paused || provider.is_closed) {
+      res
+        .status(409)
+        .json({ error: "This provider isn't taking bookings right now." });
+      return;
+    }
     if (!provider.is_accepting_bookings) {
       res
         .status(409)

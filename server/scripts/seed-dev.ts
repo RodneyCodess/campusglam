@@ -16,6 +16,8 @@
 // seed user they point at.
 import type { Knex } from "knex";
 import { db } from "../src/db/knex";
+import type { Contact } from "../src/shared/contact";
+import type { PaymentMethod } from "../src/shared/payment";
 
 if (process.env.NODE_ENV === "production") {
   console.error("seed:dev refuses to run when NODE_ENV is production.");
@@ -63,7 +65,16 @@ interface SeedProvider {
   business_name: string;
   bio: string;
   instagram_handle: string | null;
-  campus_area: "north_campus" | "south_campus" | null;
+  campus_area: "north_campus" | "south_campus" | "both_campuses" | null;
+  // How students pay them. Leave out for none (tests the empty state).
+  payment_methods?: PaymentMethod[];
+  // How clients reach them after they accept. Leave out for the default:
+  // their Instagram (if any) plus a fake 555-01xx phone number. [] means
+  // email only.
+  contact_methods?: Contact[];
+  // Leave out for none.
+  work_address?: string;
+  is_address_public?: boolean;
   verification_status: "pending" | "verified" | "rejected";
   created_days_ago: number;
   services: SeedService[];
@@ -81,6 +92,14 @@ const PROVIDERS: SeedProvider[] = [
     bio: "Quick, tidy haircuts near the Ellicott Complex.",
     instagram_handle: "cleancuts_ub",
     campus_area: "north_campus",
+    payment_methods: [
+      { type: "cash", handle: null },
+      { type: "cash_app", handle: "$cleancutsub" },
+      { type: "venmo", handle: "@cleancuts-ub" },
+    ],
+    // Private address: only on confirmed bookings.
+    work_address: "Ellicott Complex, Porter Hall lounge",
+    is_address_public: false,
     verification_status: "verified",
     created_days_ago: 120,
     services: [
@@ -113,6 +132,12 @@ const PROVIDERS: SeedProvider[] = [
     bio: "Gel, acrylics and simple nail art. Bring your inspo pics.",
     instagram_handle: "nail.atelier",
     campus_area: "south_campus",
+    payment_methods: [
+      { type: "cash", handle: null },
+      { type: "card", handle: null },
+      { type: "cash_app", handle: "$nailatelier" },
+      { type: "venmo", handle: "@nail-atelier" },
+    ],
     verification_status: "verified",
     created_days_ago: 90,
     services: [
@@ -148,6 +173,18 @@ const PROVIDERS: SeedProvider[] = [
     bio: "Long styling sessions, quick styles and regular maintenance.",
     instagram_handle: "velvethair",
     campus_area: "north_campus",
+    payment_methods: [
+      { type: "cash", handle: null },
+      { type: "venmo", handle: "@velvethair" },
+      { type: "zelle", handle: "velvethair@example.invalid" },
+    ],
+    // Public address: shown on the profile.
+    work_address: "Student Union, room 145",
+    is_address_public: true,
+    contact_methods: [
+      { type: "instagram", value: "velvethair", label: null },
+      { type: "other", value: "velvet.hair", label: "Snapchat" },
+    ],
     verification_status: "pending",
     created_days_ago: 5,
     services: [
@@ -179,6 +216,11 @@ const PROVIDERS: SeedProvider[] = [
     bio: "Signature cuts, buzz cuts and wash-and-style.",
     instagram_handle: null,
     campus_area: "south_campus",
+    payment_methods: [
+      { type: "cash", handle: null },
+      { type: "cash_app", handle: "$thestyleco" },
+      { type: "paypal", handle: "thestyleco" },
+    ],
     verification_status: "verified",
     created_days_ago: 200,
     services: [
@@ -210,7 +252,7 @@ const PROVIDERS: SeedProvider[] = [
     business_name: "Glow Room",
     bio: "Facials and event makeup for formals, interviews and grad photos.",
     instagram_handle: "glowroom.buf",
-    campus_area: "north_campus",
+    campus_area: "both_campuses", // Travels: shows under North and South.
     verification_status: "pending",
     created_days_ago: 60,
     services: [
@@ -335,10 +377,42 @@ const PROVIDERS: SeedProvider[] = [
   },
 ];
 
-const STUDENTS = [
-  { full_name: "Maya Johnson", email: "seed.student1@example.invalid" },
-  { full_name: "Chris Allen", email: "seed.student2@example.invalid" },
+// Maya has two account contacts; Chris has none (email only).
+const STUDENTS: { full_name: string; email: string; contacts: Contact[] }[] = [
+  {
+    full_name: "Maya Johnson",
+    email: "seed.student1@example.invalid",
+    contacts: [
+      { type: "instagram", value: "maya.j", label: null },
+      { type: "phone", value: "7165550160", label: null },
+    ],
+  },
+  {
+    full_name: "Chris Allen",
+    email: "seed.student2@example.invalid",
+    contacts: [],
+  },
 ];
+
+// Default contacts for a seed provider (see SeedProvider.contact_methods).
+// 555-0100 to 555-0199 are reserved for fiction, so nobody real is called.
+function seedContacts(provider: SeedProvider, index: number): Contact[] {
+  if (provider.contact_methods) return provider.contact_methods;
+  const contacts: Contact[] = [];
+  if (provider.instagram_handle) {
+    contacts.push({
+      type: "instagram",
+      value: provider.instagram_handle,
+      label: null,
+    });
+  }
+  contacts.push({
+    type: "phone",
+    value: `716555${String(100 + index).padStart(4, "0")}`,
+    label: null,
+  });
+  return contacts;
+}
 
 const REVIEW_COMMENTS: Record<number, string> = {
   5: "Great experience, would book again.",
@@ -386,6 +460,8 @@ async function seed() {
           full_name: student.full_name,
           email: student.email,
           is_provider: false,
+          // jsonb: written as a JSON string.
+          contact_methods: JSON.stringify(student.contacts),
           created_at: daysAgo(100),
         })
         .returning("id");
@@ -417,6 +493,13 @@ async function seed() {
           verification_status: provider.verification_status,
           is_accepting_bookings: true,
           campus_area: provider.campus_area,
+          // jsonb, written as a JSON string like contact_methods.
+          payment_methods: JSON.stringify(provider.payment_methods ?? []),
+          // jsonb: written as a JSON string (see toProfileRow in
+          // src/db/providers.ts).
+          contact_methods: JSON.stringify(seedContacts(provider, index)),
+          work_address: provider.work_address ?? null,
+          is_address_public: provider.is_address_public ?? false,
           created_at: createdAt,
         })
         .returning("id");
@@ -519,6 +602,8 @@ interface SampleAppointment {
   location_type: "provider_place" | "client_place" | "campus_spot";
   location_details?: string;
   client_notes?: string;
+  // The contacts copied onto the booking. Leave out for none.
+  client_contacts?: Contact[];
 }
 
 // requested and confirmed appointments hold their time: the database refuses
@@ -575,6 +660,7 @@ async function insertSample(
     location_type: sample.location_type,
     location_details: sample.location_details ?? null,
     client_notes: sample.client_notes ?? null,
+    client_contact_methods: JSON.stringify(sample.client_contacts ?? []),
     is_paid: sample.status === "completed",
     created_at: new Date(Math.min(Date.now(), start.getTime()) - 2 * DAY_MS),
   });
@@ -624,6 +710,16 @@ async function addSampleAppointmentsFor(
       location_type: "provider_place",
     },
     {
+      // Over but still confirmed (the provider never pressed "Mark
+      // complete"): tests "Was this appointment completed?" in My bookings.
+      clientId: user.id,
+      providerId: pick(2).providerId,
+      service: pick(2).services[0],
+      start: daysAgo(2, 14),
+      status: "confirmed",
+      location_type: "provider_place",
+    },
+    {
       clientId: user.id,
       providerId: pick(3).providerId,
       service: pick(3).services[0],
@@ -648,7 +744,8 @@ async function addSampleAppointmentsFor(
   }
   console.log(
     `Added ${added} sample bookings for ${email} as a client ` +
-      "(requested, confirmed, completed without a review, cancelled).",
+      "(requested, confirmed upcoming, confirmed and over, completed " +
+      "without a review, cancelled).",
   );
 
   // As a provider, from the seed students.
@@ -687,6 +784,7 @@ async function addSampleAppointmentsFor(
       location_type: "campus_spot",
       location_details: "Lockwood Library entrance",
       client_notes: "Could you do something low-maintenance?",
+      client_contacts: STUDENTS[0].contacts,
     },
     {
       clientId: second,
@@ -705,6 +803,9 @@ async function addSampleAppointmentsFor(
       status: "confirmed",
       location_type: "client_place",
       location_details: "Governors, room 214",
+      // A different contact than Maya's account has now: bookings keep
+      // the contact they were made with.
+      client_contacts: [{ type: "phone", value: "7165550150", label: null }],
     },
     {
       clientId: second,

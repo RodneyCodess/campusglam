@@ -10,6 +10,9 @@ export interface CurrentUserValue {
   error: string | null;
   // Re-fetches the row from GET /api/users/me (e.g. after editing a profile).
   refresh: () => Promise<void>;
+  // Uses a row the server just sent back (PATCH /api/users/me, photo
+  // changes) without fetching it again.
+  replaceUser: (user: User) => void;
 }
 
 export const CurrentUserContext = createContext<CurrentUserValue | null>(null);

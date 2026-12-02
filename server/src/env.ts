@@ -75,6 +75,17 @@ function loadEnv() {
 
   const storage = loadStorage(problems);
 
+  // How many days a shut-down business can still be reopened before its
+  // data is deleted for good (see src/db/purge.ts). Low values are for
+  // testing; 0 means "expired as soon as it's closed".
+  const retentionText = process.env.CLOSED_RETENTION_DAYS?.trim() || "7";
+  const closedRetentionDays = Number(retentionText);
+  if (!/^\d+$/.test(retentionText) || closedRetentionDays > 3650) {
+    problems.push(
+      `CLOSED_RETENTION_DAYS must be a whole number of days from 0 to 3650 (got "${retentionText}")`,
+    );
+  }
+
   if (problems.length > 0) {
     console.error(
       "The server can't start. Fix these environment variables:\n" +
@@ -83,7 +94,7 @@ function loadEnv() {
     process.exit(1);
   }
 
-  return { port, corsOrigins, isProduction, storage };
+  return { port, corsOrigins, isProduction, storage, closedRetentionDays };
 }
 
 // An optional URL setting: undefined if unset, without a trailing slash.

@@ -4,9 +4,18 @@
 .pform {
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 40px;
   color: var(--ivory);
   line-height: 1.5;
+}
+
+/* One group of fields (about, contact, more options): more room between
+   groups than between the fields inside one. */
+.pform-group {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  min-width: 0;
 }
 
 .pform-field {
@@ -34,6 +43,17 @@
 
 legend.pform-label {
   margin-bottom: 8px;
+}
+
+/* Section labels (Contact, Campus area, Work address, Who sees the
+   address): a little bigger than the field labels. */
+.pform-label--section {
+  font-size: 0.9375rem;
+}
+
+/* A fixed help line right under a section label, above its choices. */
+.pform-help--under-label {
+  margin-top: -4px;
 }
 
 .pform-label-row {
@@ -107,6 +127,68 @@ legend.pform-label {
   margin: 0;
 }
 
+.pform-help {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--stone);
+}
+
+/* The contact rows: help line right under the "Contact" heading. */
+.pform-group .contact-rows > legend.pform-label {
+  margin-bottom: 4px;
+}
+
+.pform-group .contact-rows-help {
+  margin-top: 0;
+}
+
+/* "More options": closed by default, no box around it. Sits a little
+   closer to the fields above than the usual gap between groups. */
+.pform-more {
+  min-width: 0;
+  margin-top: -16px;
+}
+
+.pform-more-summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  color: var(--gold);
+  font-weight: 500;
+  cursor: pointer;
+  list-style: none;
+}
+
+.pform-more-summary::-webkit-details-marker {
+  display: none;
+}
+
+.pform-more-summary::before {
+  content: "+";
+  display: inline-block;
+  width: 1em;
+  text-align: center;
+}
+
+.pform-more[open] > .pform-more-summary::before {
+  content: "\2212";
+}
+
+.pform-more-summary:hover {
+  color: var(--champagne);
+}
+
+.pform-more-summary:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 4px;
+  border-radius: 4px;
+}
+
+.pform-more-body {
+  padding-top: 16px;
+}
+
 .pform-field-error,
 .pform-error {
   margin: 0;
@@ -153,4 +235,13 @@ legend.pform-label {
   .pform-button {
     flex: 1;
   }
+}
+
+/* The payment editor's legend, styled like the other field labels. */
+.pform-group .pay-legend {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--gold);
 }

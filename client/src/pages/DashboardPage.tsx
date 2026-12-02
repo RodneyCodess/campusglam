@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { KeyboardEvent, ReactNode } from "react";
-import { Link, useSearchParams } from "react-router";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
 import { errorMessage } from "../api/client";
 import {
   changeAppointment,
@@ -10,23 +9,39 @@ import {
 import { getMyAvailability } from "../api/availability";
 import { getMyProvider, updateMyProvider } from "../api/providers";
 import { listMyServices } from "../api/services";
-import ConfirmDialog from "../components/ConfirmDialog";
 import HoursEditor from "../components/HoursEditor";
 import LoadingScreen from "../components/LoadingScreen";
-import ProfilePhoto from "../components/ProfilePhoto";
-import ProviderProfileForm from "../components/ProviderProfileForm";
 import ServicesManager from "../components/ServicesManager";
-import { useApi } from "../hooks/useApi";
+import AppointmentCard, {
+  type OnAct,
+} from "../components/dashboard/AppointmentCard";
 import {
-  PROVIDER_LOCATION_LABELS,
-  PROVIDER_STATUS_LABELS,
-  hasEnded,
-  hasStarted,
+  BusinessMenu,
+  ProfileSection,
+  StatusSection,
+} from "../components/dashboard/BusinessScreens";
+import { MenuRow, MenuRows, Screen } from "../components/dashboard/Screen";
+import {
+  SECTION_TITLES,
+  VIEW_TITLES,
+  isAcceptingBookings,
+  locationSearch,
+  missingSetup,
+  openedFrom,
+  parentLocation,
+  readLocation,
+  wasOpenedFrom,
+  type DashLocation,
+  type SectionId,
+  type ViewId,
+} from "../components/dashboard/sections";
+import { useApi } from "../hooks/useApi";
+import { useCurrentUser } from "../hooks/useCurrentUser";
+import {
   loadAllWithStatus,
   loadPastPage,
   sortByStart,
 } from "../lib/appointments";
-import { formatPrice, formatTimeRange } from "../lib/format";
 import "../styles/dashboard.css";
 import type {
   AppointmentListParams,
@@ -36,32 +51,23 @@ import type {
   MyService,
 } from "../types/provider";
 
-const TABS = [
-  { id: "requests", label: "Requests" },
-  { id: "upcoming", label: "Upcoming" },
-  { id: "past", label: "Past" },
-  { id: "services", label: "Services" },
-  { id: "hours", label: "Hours" },
-  { id: "profile", label: "Profile" },
-] as const;
-
-type TabId = (typeof TABS)[number]["id"];
-
-function isTabId(value: string | null): value is TabId {
-  return TABS.some((tab) => tab.id === value);
-}
+const MENU: DashLocation = { view: null, section: null };
 
 function byStartDesc(a: { start_at: string }, b: { start_at: string }) {
   return new Date(b.start_at).getTime() - new Date(a.start_at).getTime();
 }
 
-// /dashboard (providers only): booking requests, upcoming and past
-// appointments, services, weekly hours and the profile.
+// /dashboard (providers only). A menu (Booking requests, Schedule,
+// Business) and one screen per item; Business has its own screens for
+// Services, Weekly hours, Profile and Business status. The open screen
+// lives in the URL (see components/dashboard/sections.ts).
 export default function DashboardPage() {
   const api = useApi();
-  const [searchParams, setSearchParams] = useSearchParams();
-  const rawTab = searchParams.get("tab");
-  const tab: TabId = isTabId(rawTab) ? rawTab : "requests";
+  const navigate = useNavigate();
+  const location = useLocation();
+  const [searchParams] = useSearchParams();
+  const { view, section } = readLocation(searchParams);
+  const hasLegacyTab = searchParams.has("tab");
 
   const [status, setStatus] = useState<"loading" | "ready" | "error">(
     "loading",
@@ -79,6 +85,10 @@ export default function DashboardPage() {
   const [pastHasMore, setPastHasMore] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
+  const loadingMoreRef = useRef(false);
+
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  const shownRef = useRef<DashLocation | null>(null);
 
   const list = useCallback(
     (params: AppointmentListParams) => listIncomingAppointments(api, params),
@@ -117,18 +127,52 @@ export default function DashboardPage() {
     };
   }, [api, list, attempt]);
 
-  function selectTab(next: TabId) {
-    setSearchParams(
-      (prev) => {
-        const params = new URLSearchParams(prev);
-        params.set("tab", next);
-        return params;
-      },
-      { replace: true },
+  // An old ?tab= link: swap it for the new ?view= form in place.
+  useEffect(() => {
+    if (!hasLegacyTab) return;
+    navigate(
+      { search: locationSearch({ view, section }) },
+      { replace: true, state: location.state },
     );
+  }, [hasLegacyTab, view, section, navigate, location.state]);
+
+  // Focus follows navigation: a screen that opens focuses its title; going
+  // back up focuses the row that opened the screen we left.
+  useEffect(() => {
+    if (status !== "ready") return;
+    const previous = shownRef.current;
+    shownRef.current = { view, section };
+    if (!previous) return; // first paint: leave focus where it is
+    if (previous.view === view && previous.section === section) return;
+
+    let rowId: string | null = null;
+    if (view === null && previous.view) rowId = `dash-row-${previous.view}`;
+    else if (view === "business" && !section && previous.section) {
+      rowId = `dash-row-business-${previous.section}`;
+    }
+    const row = rowId ? document.getElementById(rowId) : null;
+    if (row) {
+      row.focus();
+    } else {
+      window.scrollTo(0, 0);
+      titleRef.current?.focus({ preventScroll: true });
+    }
+  }, [view, section, status]);
+
+  // The in-app Back button: one screen up. When this entry was opened
+  // from that screen, step back in history instead of adding an entry.
+  function goBack() {
+    const parent = parentLocation({ view, section });
+    if (wasOpenedFrom(location.state, parent)) {
+      navigate(-1);
+    } else {
+      navigate({ search: locationSearch(parent) }, { replace: true });
+    }
   }
 
   async function loadMorePast() {
+    if (loadingMoreRef.current) return;
+    loadingMoreRef.current = true;
     setLoadingMore(true);
     setLoadMoreError(null);
     try {
@@ -142,12 +186,14 @@ export default function DashboardPage() {
     } catch (err) {
       setLoadMoreError(errorMessage(err));
     } finally {
+      loadingMoreRef.current = false;
       setLoadingMore(false);
     }
   }
 
-  // Runs a status change and moves the appointment to its new list.
-  async function act(item: IncomingAppointment, action: AppointmentAction) {
+  // Runs a status change and moves the appointment to its new list. The
+  // menu badge counts the same `requests` list, so it updates too.
+  const act: OnAct = async (item, action: AppointmentAction) => {
     const updated = await changeAppointment(api, item.id, action);
     const moved = { ...item, status: updated.status };
     setRequests((prev) => prev.filter((other) => other.id !== item.id));
@@ -157,6 +203,11 @@ export default function DashboardPage() {
     } else {
       setPast((prev) => [moved, ...prev].sort(byStartDesc));
     }
+  };
+
+  function reload() {
+    setStatus("loading");
+    setAttempt((count) => count + 1);
   }
 
   if (status === "loading") {
@@ -169,14 +220,7 @@ export default function DashboardPage() {
         <h1 className="dash-title">Dashboard</h1>
         <div className="dash-message" role="alert">
           <p>Couldn't load your dashboard. {loadError}</p>
-          <button
-            type="button"
-            className="dash-button"
-            onClick={() => {
-              setStatus("loading");
-              setAttempt((count) => count + 1);
-            }}
-          >
+          <button type="button" className="dash-button" onClick={reload}>
             Try again
           </button>
         </div>
@@ -184,442 +228,171 @@ export default function DashboardPage() {
     );
   }
 
-  const activeServices = services.filter((service) => service.is_active);
-  const counts: Partial<Record<TabId, number>> = {
-    requests: requests.length,
-    upcoming: upcoming.length,
-  };
+  const businessName = profile.business_name?.trim() || "Your business";
+
+  // Shut down: reopening happens on the Account page. (RequireProvider
+  // already sends closed businesses there; this catches a shutdown from
+  // another tab, where the user row in memory is older than the profile.)
+  if (profile.closed_at) {
+    return <ClosedRedirect />;
+  }
+
+  if (view === null) {
+    const fromMenu = openedFrom(MENU);
+    const row = (id: ViewId) => ({
+      id: `dash-row-${id}`,
+      search: locationSearch({ view: id, section: null }),
+      state: fromMenu,
+      label: VIEW_TITLES[id],
+    });
+    return (
+      <div className="dash">
+        <header className="dash-header">
+          <h1 ref={titleRef} className="dash-title" tabIndex={-1}>
+            {businessName}
+          </h1>
+          <Link to={`/providers/${profile.id}`} className="dash-link">
+            View public profile
+          </Link>
+        </header>
+
+        <SetupLine missing={missingSetup(profile, services, blocks)} />
+        <PausedNotice profile={profile} onProfileChange={setProfile} />
+
+        <MenuRows label="Dashboard">
+          <MenuRow
+            {...row("requests")}
+            badge={{ count: requests.length, label: "pending" }}
+          />
+          <MenuRow {...row("schedule")} />
+          <MenuRow {...row("business")} />
+        </MenuRows>
+      </div>
+    );
+  }
+
+  const title = section ? SECTION_TITLES[section] : VIEW_TITLES[view];
 
   return (
     <div className="dash">
-      <header className="dash-header">
-        <div>
-          <p className="dash-eyebrow">Dashboard</p>
-          <h1 className="dash-title">
-            {profile.business_name || "Your business"}
-          </h1>
-        </div>
-        <Link to={`/providers/${profile.id}`} className="dash-link">
-          View my public profile
-        </Link>
-      </header>
-
-      <Checklist
-        profile={profile}
-        activeServiceCount={activeServices.length}
-        hoursCount={blocks.length}
-        onGo={selectTab}
-      />
-
-      <Tabs active={tab} counts={counts} onSelect={selectTab} />
-
-      <div
-        className="dash-panel"
-        role="tabpanel"
-        id={`dash-panel-${tab}`}
-        aria-labelledby={`dash-tab-${tab}`}
-        tabIndex={0}
-      >
-        {tab === "requests" && (
+      <Screen title={title} titleRef={titleRef} onBack={goBack}>
+        {view === "requests" && (
           <AppointmentList
             items={requests}
-            empty="No new requests. They'll show up here when students book you."
-            renderActions={(item) => <RequestActions item={item} onAct={act} />}
+            kind="request"
+            onAct={act}
+            empty="No requests yet."
           />
         )}
 
-        {tab === "upcoming" && (
-          <AppointmentList
-            items={upcoming}
-            empty="No confirmed appointments coming up."
-            renderActions={(item) => (
-              <UpcomingActions item={item} onAct={act} />
-            )}
-          />
-        )}
-
-        {tab === "past" && (
+        {view === "schedule" && (
           <>
-            <AppointmentList
-              items={past}
-              empty={pastHasMore ? "" : "No past appointments yet."}
-            />
-            {loadMoreError && (
-              <p className="dash-error" role="alert">
-                {loadMoreError}
-              </p>
-            )}
-            {pastHasMore && (
-              <div className="dash-load-more">
-                <button
-                  type="button"
-                  className="dash-button dash-button--outline"
-                  onClick={() => void loadMorePast()}
-                  disabled={loadingMore}
-                >
-                  {loadingMore ? "Loading…" : "Load more"}
-                </button>
-              </div>
+            <section
+              className="dash-group"
+              aria-labelledby="dash-upcoming-title"
+            >
+              <h2 id="dash-upcoming-title" className="dash-group-title">
+                Upcoming
+              </h2>
+              <AppointmentList
+                items={upcoming}
+                kind="schedule"
+                onAct={act}
+                empty="Nothing scheduled."
+              />
+            </section>
+
+            {(past.length > 0 || pastHasMore) && (
+              <section className="dash-group" aria-labelledby="dash-past-title">
+                <h2 id="dash-past-title" className="dash-group-title">
+                  Past
+                </h2>
+                <AppointmentList
+                  items={past}
+                  kind="schedule"
+                  onAct={act}
+                  empty=""
+                />
+                {loadMoreError && (
+                  <p className="dash-error" role="alert">
+                    {loadMoreError}
+                  </p>
+                )}
+                {pastHasMore && (
+                  <div className="dash-load-more">
+                    <button
+                      type="button"
+                      className="dash-button dash-button--outline"
+                      onClick={() => void loadMorePast()}
+                      disabled={loadingMore}
+                    >
+                      {loadingMore ? "Loading…" : "Load more"}
+                    </button>
+                  </div>
+                )}
+              </section>
             )}
           </>
         )}
 
-        {tab === "services" && (
-          <>
-            <h2 className="dash-panel-title">Services</h2>
-            <ServicesManager services={services} onChange={setServices} />
-          </>
+        {view === "business" && !section && (
+          <BusinessMenu profile={profile} services={services} blocks={blocks} />
         )}
 
-        {tab === "hours" && (
-          <>
-            <h2 className="dash-panel-title">Weekly hours</h2>
-            <HoursEditor initialBlocks={blocks} onSaved={setBlocks} />
-          </>
+        {section === "services" && (
+          <ServicesManager services={services} onChange={setServices} />
         )}
 
-        {tab === "profile" && (
-          <ProfileTab profile={profile} onProfileChange={setProfile} />
+        {section === "hours" && (
+          <HoursEditor initialBlocks={blocks} onSaved={setBlocks} showPreset />
         )}
-      </div>
+
+        {section === "profile" && (
+          <ProfileSection profile={profile} onProfileChange={setProfile} />
+        )}
+
+        {section === "status" && (
+          <StatusSection profile={profile} onProfileChange={setProfile} />
+        )}
+      </Screen>
     </div>
   );
 }
 
-// "Profile, Services, Hours": what's done and what still stops bookings.
-function Checklist({
-  profile,
-  activeServiceCount,
-  hoursCount,
-  onGo,
+// "Finish setup: add your services": one small line with a link per
+// missing step. Hidden once everything exists.
+function SetupLine({
+  missing,
 }: {
-  profile: MyProviderProfile;
-  activeServiceCount: number;
-  hoursCount: number;
-  onGo: (tab: TabId) => void;
+  missing: { section: SectionId; text: string }[];
 }) {
-  const items: { tab: TabId; label: string; done: boolean; todo: string }[] = [
-    {
-      tab: "profile",
-      label: "Profile",
-      done: Boolean(profile.bio && profile.business_name),
-      todo: "Add a business name and bio.",
-    },
-    {
-      tab: "services",
-      label: "Services",
-      done: activeServiceCount > 0,
-      todo: "Add at least one service people can book.",
-    },
-    {
-      tab: "hours",
-      label: "Hours",
-      done: hoursCount > 0,
-      todo: "Set your weekly hours so students can pick a time.",
-    },
-  ];
-  const allDone = items.every((item) => item.done);
-  const missingBookings = !allDone || !profile.is_accepting_bookings;
-
+  if (missing.length === 0) return null;
   return (
-    <section className="dash-checklist" aria-labelledby="dash-checklist-title">
-      <h2 id="dash-checklist-title" className="dash-checklist-title">
-        {missingBookings
-          ? "Finish setting up to get bookings"
-          : "You're all set to get bookings"}
-      </h2>
-      <ul className="dash-checklist-items">
-        {items.map((item) => (
-          <li
-            key={item.tab}
-            className={`dash-check${item.done ? " dash-check--done" : ""}`}
-          >
-            <span className="dash-check-mark" aria-hidden="true">
-              {item.done ? "✓" : "!"}
-            </span>
-            <span className="dash-check-text">
-              <span className="dash-check-label">
-                {item.label}
-                <span className="dash-visually-hidden">
-                  {item.done ? ": done" : ": missing"}
-                </span>
-              </span>
-              {!item.done && (
-                <span className="dash-check-todo">{item.todo}</span>
-              )}
-            </span>
-            {!item.done && (
-              <button
-                type="button"
-                className="dash-check-go"
-                onClick={() => onGo(item.tab)}
-              >
-                Set up{" "}
-                <span className="dash-visually-hidden">{item.label}</span>
-              </button>
-            )}
-          </li>
-        ))}
-      </ul>
-      {!profile.is_accepting_bookings && (
-        <p className="dash-check-paused">
-          You've paused bookings.{" "}
-          <button
-            type="button"
-            className="dash-inline-button"
-            onClick={() => onGo("profile")}
-          >
-            Turn bookings back on
-          </button>
-        </p>
-      )}
-    </section>
-  );
-}
-
-// Tabs with arrow-key movement (WAI-ARIA tabs pattern).
-function Tabs({
-  active,
-  counts,
-  onSelect,
-}: {
-  active: TabId;
-  counts: Partial<Record<TabId, number>>;
-  onSelect: (tab: TabId) => void;
-}) {
-  const refs = useRef(new Map<TabId, HTMLButtonElement>());
-
-  function handleKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-    const index = TABS.findIndex((tab) => tab.id === active);
-    let next = index;
-    if (event.key === "ArrowRight") next = (index + 1) % TABS.length;
-    else if (event.key === "ArrowLeft")
-      next = (index - 1 + TABS.length) % TABS.length;
-    else if (event.key === "Home") next = 0;
-    else if (event.key === "End") next = TABS.length - 1;
-    else return;
-    event.preventDefault();
-    const id = TABS[next].id;
-    onSelect(id);
-    refs.current.get(id)?.focus();
-  }
-
-  return (
-    <div
-      className="dash-tabs"
-      role="tablist"
-      aria-label="Dashboard sections"
-      onKeyDown={handleKeyDown}
-    >
-      {TABS.map((tab) => {
-        const count = counts[tab.id];
-        return (
-          <button
-            key={tab.id}
-            ref={(button) => {
-              if (button) refs.current.set(tab.id, button);
-              else refs.current.delete(tab.id);
+    <p className="dash-setup">
+      Finish setup:{" "}
+      {missing.map((item, index) => (
+        <span key={item.section}>
+          {index > 0 && ", "}
+          <Link
+            className="dash-setup-link"
+            to={{
+              search: locationSearch({
+                view: "business",
+                section: item.section,
+              }),
             }}
-            type="button"
-            role="tab"
-            id={`dash-tab-${tab.id}`}
-            aria-selected={tab.id === active}
-            aria-controls={`dash-panel-${tab.id}`}
-            tabIndex={tab.id === active ? 0 : -1}
-            className="dash-tab"
-            onClick={() => onSelect(tab.id)}
           >
-            {tab.label}
-            {count !== undefined && count > 0 && (
-              <span className="dash-tab-count">{count}</span>
-            )}
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
-function AppointmentList({
-  items,
-  empty,
-  renderActions,
-}: {
-  items: IncomingAppointment[];
-  empty: string;
-  renderActions?: (item: IncomingAppointment) => ReactNode;
-}) {
-  if (items.length === 0) {
-    return empty ? <p className="dash-empty">{empty}</p> : null;
-  }
-  return (
-    <ul className="dash-list">
-      {items.map((item) => (
-        <li key={item.id} className="dash-card">
-          <div className="dash-card-main">
-            <div className="dash-card-top">
-              <span className={`dash-status dash-status--${item.status}`}>
-                {PROVIDER_STATUS_LABELS[item.status]}
-              </span>
-              <span className="dash-price">{formatPrice(item.price)}</span>
-            </div>
-            <h3 className="dash-card-title">{item.service.title}</h3>
-            <p className="dash-card-client">{item.client.full_name}</p>
-            <p className="dash-card-when">
-              <time dateTime={item.start_at}>
-                {formatTimeRange(item.start_at, item.end_at)}
-              </time>
-            </p>
-            <p className="dash-card-where">
-              {PROVIDER_LOCATION_LABELS[item.location_type]}
-              {item.location_details ? ` · ${item.location_details}` : ""}
-            </p>
-            {item.client_notes && (
-              <p className="dash-card-notes">
-                <span className="dash-card-notes-label">Notes:</span>{" "}
-                {item.client_notes}
-              </p>
-            )}
-          </div>
-          {renderActions?.(item)}
-        </li>
+            {item.text}
+          </Link>
+        </span>
       ))}
-    </ul>
+    </p>
   );
 }
 
-type ActProps = {
-  item: IncomingAppointment;
-  onAct: (
-    item: IncomingAppointment,
-    action: AppointmentAction,
-  ) => Promise<void>;
-};
-
-// Accept (before the start) and Decline (any time).
-function RequestActions({ item, onAct }: ActProps) {
-  const [working, setWorking] = useState<AppointmentAction | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const started = hasStarted(item);
-
-  async function run(action: AppointmentAction) {
-    setWorking(action);
-    setError(null);
-    try {
-      await onAct(item, action);
-    } catch (err) {
-      setError(errorMessage(err));
-      setWorking(null);
-    }
-  }
-
-  return (
-    <div className="dash-card-actions">
-      {started ? (
-        <p className="dash-card-note">This time has passed.</p>
-      ) : (
-        <button
-          type="button"
-          className="dash-button"
-          onClick={() => void run("accept")}
-          disabled={working !== null}
-          aria-label={`Accept ${item.service.title} for ${item.client.full_name}`}
-        >
-          {working === "accept" ? "Accepting…" : "Accept"}
-        </button>
-      )}
-      <button
-        type="button"
-        className="dash-button dash-button--outline"
-        onClick={() => void run("decline")}
-        disabled={working !== null}
-        aria-label={`Decline ${item.service.title} for ${item.client.full_name}`}
-      >
-        {working === "decline" ? "Declining…" : "Decline"}
-      </button>
-      {error && (
-        <p className="dash-error dash-card-error" role="alert">
-          {error}
-        </p>
-      )}
-    </div>
-  );
-}
-
-// Cancel (before the start, with a confirm dialog) and Mark complete
-// (after the end).
-function UpcomingActions({ item, onAct }: ActProps) {
-  const [confirming, setConfirming] = useState(false);
-  const [working, setWorking] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const cancelButton = useRef<HTMLButtonElement>(null);
-  const started = hasStarted(item);
-  const ended = hasEnded(item);
-
-  async function complete() {
-    setWorking(true);
-    setError(null);
-    try {
-      await onAct(item, "complete");
-    } catch (err) {
-      setError(errorMessage(err));
-      setWorking(false);
-    }
-  }
-
-  return (
-    <div className="dash-card-actions">
-      {!started && (
-        <button
-          ref={cancelButton}
-          type="button"
-          className="dash-button dash-button--outline"
-          onClick={() => setConfirming(true)}
-          aria-label={`Cancel ${item.service.title} for ${item.client.full_name}`}
-        >
-          Cancel
-        </button>
-      )}
-      {ended && (
-        <button
-          type="button"
-          className="dash-button"
-          onClick={() => void complete()}
-          disabled={working}
-          aria-label={`Mark ${item.service.title} for ${item.client.full_name} complete`}
-        >
-          {working ? "Saving…" : "Mark complete"}
-        </button>
-      )}
-      {started && !ended && <p className="dash-card-note">In progress</p>}
-      {error && (
-        <p className="dash-error dash-card-error" role="alert">
-          {error}
-        </p>
-      )}
-      {confirming && (
-        <ConfirmDialog
-          title="Cancel this appointment?"
-          confirmLabel="Cancel appointment"
-          cancelLabel="Keep it"
-          onConfirm={() => onAct(item, "cancel")}
-          onClose={() => {
-            setConfirming(false);
-            cancelButton.current?.focus();
-          }}
-        >
-          <p>
-            <strong>{item.service.title}</strong> with {item.client.full_name}
-          </p>
-          <p>{formatTimeRange(item.start_at, item.end_at)}</p>
-          <p>The time opens up for other students to book.</p>
-        </ConfirmDialog>
-      )}
-    </div>
-  );
-}
-
-function ProfileTab({
+// "Your business is paused. Unpause": turns bookings back on right here
+// (clears both pause flags, like the Accepting bookings switch).
+function PausedNotice({
   profile,
   onProfileChange,
 }: {
@@ -627,95 +400,91 @@ function ProfileTab({
   onProfileChange: (profile: MyProviderProfile) => void;
 }) {
   const api = useApi();
-  const [toggling, setToggling] = useState(false);
-  const [toggleError, setToggleError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [working, setWorking] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const runningRef = useRef(false);
 
-  // PATCH answers don't include the rating fields; keep the ones we have.
-  function merge(updated: MyProviderProfile) {
-    onProfileChange({
-      ...profile,
-      ...updated,
-      rating_avg: profile.rating_avg,
-      review_count: profile.review_count,
-    });
-  }
-
-  async function toggleBookings() {
-    setToggling(true);
-    setToggleError(null);
-    setNotice(null);
+  async function unpause() {
+    if (runningRef.current) return;
+    runningRef.current = true;
+    setWorking(true);
+    setError(null);
     try {
-      merge(
-        await updateMyProvider(api, {
-          is_accepting_bookings: !profile.is_accepting_bookings,
-        }),
-      );
+      const updated = await updateMyProvider(api, {
+        is_paused: false,
+        is_accepting_bookings: true,
+      });
+      // PATCH answers don't include the rating fields; keep ours.
+      onProfileChange({
+        ...profile,
+        ...updated,
+        rating_avg: profile.rating_avg,
+        review_count: profile.review_count,
+      });
     } catch (err) {
-      setToggleError(errorMessage(err));
+      setError(errorMessage(err));
     } finally {
-      setToggling(false);
+      runningRef.current = false;
+      setWorking(false);
     }
   }
 
-  return (
-    <>
-      <h2 className="dash-panel-title">Profile</h2>
+  if (isAcceptingBookings(profile) && !error) return null;
 
-      <div className="dash-switch-row">
-        <div>
-          <p className="dash-switch-label" id="dash-accepting-label">
-            Accepting bookings
-          </p>
-          <p className="dash-switch-help" id="dash-accepting-help">
-            {profile.is_accepting_bookings
-              ? "Students can request times with you."
-              : "Paused. Your profile shows, but nobody can book you."}
-          </p>
-        </div>
-        <button
-          type="button"
-          role="switch"
-          className="dash-switch"
-          aria-checked={profile.is_accepting_bookings}
-          aria-labelledby="dash-accepting-label"
-          aria-describedby="dash-accepting-help"
-          onClick={() => void toggleBookings()}
-          disabled={toggling}
-        >
-          <span className="dash-switch-track" aria-hidden="true">
-            <span className="dash-switch-thumb" />
-          </span>
-          <span className="dash-switch-text" aria-hidden="true">
-            {profile.is_accepting_bookings ? "On" : "Off"}
-          </span>
-        </button>
-      </div>
-      {toggleError && (
-        <p className="dash-error" role="alert">
-          {toggleError}
+  return (
+    <div className="dash-notices">
+      {!isAcceptingBookings(profile) && (
+        <p className="dash-paused">
+          Your business is paused.{" "}
+          <button
+            type="button"
+            className="dash-inline-button"
+            onClick={() => void unpause()}
+            disabled={working}
+          >
+            {working ? "Unpausing…" : "Unpause"}
+          </button>
         </p>
       )}
-
-      <ProfilePhoto profile={profile} onProfileChange={merge} />
-
-      <p className="dash-notice" role="status">
-        {notice}
-      </p>
-      <ProviderProfileForm
-        submitLabel="Save profile"
-        initial={{
-          business_name: profile.business_name ?? "",
-          bio: profile.bio ?? "",
-          instagram_handle: profile.instagram_handle ?? "",
-          campus_area: profile.campus_area,
-        }}
-        onSubmit={async (input) => {
-          setNotice(null);
-          merge(await updateMyProvider(api, input));
-          setNotice("Profile saved.");
-        }}
-      />
-    </>
+      {error && (
+        <p className="dash-error" role="alert">
+          {error}
+        </p>
+      )}
+    </div>
   );
+}
+
+function AppointmentList({
+  items,
+  kind,
+  onAct,
+  empty,
+}: {
+  items: IncomingAppointment[];
+  kind: "request" | "schedule";
+  onAct: OnAct;
+  empty: string;
+}) {
+  if (items.length === 0) {
+    return empty ? <p className="dash-empty">{empty}</p> : null;
+  }
+  return (
+    <ul className="dash-list">
+      {items.map((item) => (
+        <AppointmentCard key={item.id} item={item} kind={kind} onAct={onAct} />
+      ))}
+    </ul>
+  );
+}
+
+// Refreshes the user row (so the nav drops the Dashboard link) and goes
+// to the Account page, which has the reopen box.
+function ClosedRedirect() {
+  const { refresh } = useCurrentUser();
+  const navigate = useNavigate();
+  useEffect(() => {
+    void refresh().finally(() => navigate("/account", { replace: true }));
+  }, [refresh, navigate]);
+  return null;
 }

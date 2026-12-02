@@ -25,9 +25,9 @@ export const SLOT_HOLDING_STATUSES: AppointmentStatus[] = [
 
 // Every status change the API allows. Anything not listed here is rejected.
 //
-//   requested --accept--> confirmed --complete (after end)--> completed
-//       |                     |
-//       |--decline--> declined |
+//   requested --accept--> confirmed --complete (provider, after start)--> completed
+//       |                     |      --confirm_completion (client, after end)--> completed
+//       |--decline--> declined |      --report_not_completed (client, after end)--> cancelled
 //       |                     |
 //       +------cancel (before start)------> cancelled
 export const TRANSITIONS = {
@@ -38,13 +38,26 @@ export const TRANSITIONS = {
     to: "cancelled",
     time: "before_start",
   },
-  complete: { from: ["confirmed"], to: "completed", time: "after_end" },
+  // Provider: once the appointment has started.
+  complete: { from: ["confirmed"], to: "completed", time: "after_start" },
+  // Client: the provider forgot "Mark complete"; once it has ended.
+  confirm_completion: {
+    from: ["confirmed"],
+    to: "completed",
+    time: "after_end",
+  },
+  // Client: it didn't happen; once it has ended.
+  report_not_completed: {
+    from: ["confirmed"],
+    to: "cancelled",
+    time: "after_end",
+  },
 } as const satisfies Record<
   string,
   {
     from: readonly AppointmentStatus[];
     to: AppointmentStatus;
-    time: "before_start" | "after_end" | null;
+    time: "before_start" | "after_start" | "after_end" | null;
   }
 >;
 export type TransitionAction = keyof typeof TRANSITIONS;
@@ -54,6 +67,8 @@ const VERBS: Record<TransitionAction, string> = {
   decline: "declined",
   cancel: "cancelled",
   complete: "completed",
+  confirm_completion: "confirmed as completed",
+  report_not_completed: "reported as not completed",
 };
 
 // Why a status change was refused, for the 409 message. `appointment` is
@@ -71,8 +86,11 @@ export function explainRefusedTransition(
   if (rule.time === "before_start" && appointment.start_at <= now) {
     return `This appointment has already started, so it can't be ${VERBS[action]}.`;
   }
+  if (rule.time === "after_start" && appointment.start_at > now) {
+    return "This appointment hasn't started yet, so it can't be marked complete.";
+  }
   if (rule.time === "after_end" && appointment.end_at > now) {
-    return "This appointment can only be completed after it ends.";
+    return `This appointment hasn't ended yet, so it can't be ${VERBS[action]}.`;
   }
   return "That status change isn't allowed right now.";
 }
