@@ -53,6 +53,9 @@ export interface ProviderListItem {
   categories: string[]; // distinct categories of their active services
   min_price: string; // lowest matching price, e.g. "25.00"
   service_count: number; // number of matching services
+  // Up to 6 photo URLs from their active services, each service's cover
+  // first. [] when they have none.
+  service_photos: string[];
 }
 
 export interface ListProvidersParams {

@@ -291,7 +291,7 @@ Errors: `400` `:id` isn't a positive whole number, `404` `{ "error": "Provider n
 
 ### GET /api/providers
 
-The browse feed. Lists every visible provider (not `rejected`) who has at least one active service, with a summary of their services. Same public fields as `GET /api/providers/:id` (so no payment handles), without `services`, plus `categories`, `min_price` and `service_count`.
+The browse feed. Lists every visible provider (not `rejected`) who has at least one active service, with a summary of their services. Same public fields as `GET /api/providers/:id` (so no payment handles), without `services`, plus `categories`, `min_price`, `service_count` and `service_photos`.
 
 Query parameters (all optional):
 
@@ -339,7 +339,11 @@ Response `200`:
       "review_count": 0,
       "categories": ["nails", "other"],
       "min_price": "25.00",
-      "service_count": 3
+      "service_count": 3,
+      "service_photos": [
+        "https://photos.example.com/services/12/a1b2.jpg",
+        "https://photos.example.com/services/15/c3d4.jpg"
+      ]
     }
   ],
   "limit": 20,
@@ -352,6 +356,7 @@ Response `200`:
 | `categories` | Distinct categories of all the provider's active services, sorted A–Z. Not limited by `category`, `haircut`, `min_price` or `max_price`. |
 | `min_price` | Lowest price among the matching services, as a string like `"25.00"` (same as other prices). |
 | `service_count` | Number of matching services. |
+| `service_photos` | Up to 6 photo URLs from **all** the provider's active services (not limited by the filters; hidden services' photos are never included): each service's cover first, services oldest first, then each service's second photo, and so on. `[]` if they have none. Loaded with one extra query for the whole page. For the card image, use these, else `photo_url`, else the provider's initials. |
 
 There's no total count. If a page comes back with fewer than `limit` providers, it's the last page.
 
@@ -625,7 +630,7 @@ Use the returned blob's `type` and `size` in step 1, and upload the blob, never 
 
 ### Service photos (provider only)
 
-Each service can have up to **6** photos. They're listed in `images` on `GET /api/services`, `GET /api/services/mine` and `GET /api/providers/:id`, in order. The first one is the cover. A new photo goes last.
+Each service can have up to **6** photos. They're listed in `images` on `GET /api/services`, `GET /api/services/mine` and `GET /api/providers/:id`, in order. The first one is the cover. A new photo goes last. The browse feed (`GET /api/providers`) also has a short list of them per provider, as `service_photos`.
 
 | Field | Meaning |
 |---|---|

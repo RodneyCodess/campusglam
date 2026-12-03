@@ -59,6 +59,71 @@ export async function withImages<T extends { id: number }>(
   }));
 }
 
+// For the browse feed: up to MAX_SERVICE_IMAGES photo URLs per provider,
+// from their ACTIVE services only, using ONE query for the whole page:
+// every service's cover first (services oldest first, like the provider
+// page), then every service's second photo, and so on.
+//   per_service:  numbers each service's photos 1, 2, 3... (1 = cover)
+//   per_provider: numbers each provider's photos in the order above
+// and only numbers 1-6 come back. Providers without photos aren't in the
+// map. Photos with no address (storage not configured, dev) are skipped.
+export async function servicePhotosByProvider(
+  providerIds: number[],
+): Promise<Map<number, string[]>> {
+  const byProvider = new Map<number, string[]>();
+  if (providerIds.length === 0) return byProvider;
+
+  const perService = db("service_images")
+    .join("services", "services.id", "service_images.service_id")
+    .where("services.is_active", true)
+    .whereIn("services.provider_id", providerIds)
+    .select(
+      "services.provider_id",
+      "service_images.image_url",
+      "services.created_at AS service_created_at",
+      "services.id AS service_id",
+      db.raw(
+        `ROW_NUMBER() OVER (
+          PARTITION BY service_images.service_id
+          ORDER BY service_images.display_order, service_images.id
+        ) AS photo_rank`,
+      ),
+    )
+    .as("per_service");
+
+  const perProvider = db
+    .from(perService)
+    .select(
+      "provider_id",
+      "image_url",
+      db.raw(
+        `ROW_NUMBER() OVER (
+          PARTITION BY provider_id
+          ORDER BY photo_rank, service_created_at, service_id
+        ) AS provider_rank`,
+      ),
+    )
+    .as("per_provider");
+
+  const rows: { provider_id: number; image_url: string }[] = await db
+    .from(perProvider)
+    .where("provider_rank", "<=", MAX_SERVICE_IMAGES)
+    .orderBy([
+      { column: "provider_id", order: "asc" },
+      { column: "provider_rank", order: "asc" },
+    ])
+    .select("provider_id", "image_url");
+
+  for (const row of rows) {
+    const url = photoUrl(row.image_url);
+    if (!url) continue;
+    const list = byProvider.get(row.provider_id) ?? [];
+    list.push(url);
+    byProvider.set(row.provider_id, list);
+  }
+  return byProvider;
+}
+
 // The service's id if this provider owns it. Same answer (undefined) for
 // "doesn't exist" and "someone else's", so callers send one 404 for both.
 export async function findOwnedServiceId(
