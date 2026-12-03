@@ -42,6 +42,7 @@ import {
   loadPastPage,
   sortByStart,
 } from "../lib/appointments";
+import { providerUrl } from "../lib/routes";
 import "../styles/dashboard.css";
 import type {
   AppointmentListParams,
@@ -251,7 +252,7 @@ export default function DashboardPage() {
           <h1 ref={titleRef} className="dash-title" tabIndex={-1}>
             {businessName}
           </h1>
-          <Link to={`/providers/${profile.id}`} className="dash-link">
+          <Link to={providerUrl(profile.id)} className="dash-link">
             View public profile
           </Link>
         </header>
