@@ -16,7 +16,11 @@ import {
 import { CANCEL_REASONS, cancelOpenAppointments } from "./appointments";
 import { db } from "./knex";
 import { providerRatingsSubquery, toRatingAvg } from "./reviews";
-import { type PublicServiceImage, withImages } from "./serviceImages";
+import {
+  type PublicServiceImage,
+  servicePhotosByProvider,
+  withImages,
+} from "./serviceImages";
 import type { User } from "./users";
 
 export interface ProviderProfile {
@@ -78,6 +82,9 @@ export interface ProviderListing extends PublicProvider {
   categories: string[]; // distinct categories of all their active services
   min_price: string; // lowest matching price, e.g. "25.00"
   service_count: number; // number of matching services
+  // Up to 6 photo URLs from their active services: each service's cover
+  // first, then the rest. [] when they have none.
+  service_photos: string[];
 }
 
 // Computed from reviews on every read, never stored.
@@ -425,6 +432,11 @@ function escapeLike(text: string): string {
   return text.replace(/[\\%_]/g, (char) => `\\${char}`);
 }
 
+// A feed row as the database returns it, before toPublicProvider.
+type FeedRow = Omit<ProviderListing, "rating_avg" | "service_photos"> & {
+  rating_avg: string | null;
+};
+
 // The browse feed. S is a provider's active services that match the service
 // filters (see serviceFilter). A provider is listed when S isn't empty and q
 // (if given) is in their business name, their full name, or the title or
@@ -527,6 +539,11 @@ export async function listPublicProviders({
     });
   }
 
-  const rows = await query;
-  return rows.map(toPublicProvider);
+  const rows: FeedRow[] = await query;
+  // One more query for the whole page's photos, never one per provider.
+  const photos = await servicePhotosByProvider(rows.map((row) => row.id));
+  return rows.map((row) => ({
+    ...toPublicProvider(row),
+    service_photos: photos.get(row.id) ?? [],
+  }));
 }
