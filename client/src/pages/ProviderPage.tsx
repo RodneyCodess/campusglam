@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { MouseEvent, ReactNode } from "react";
-import { Link, useLocation, useNavigate, useParams } from "react-router";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
 import { ApiError } from "../api/client";
 import {
   getMyProvider,
@@ -37,10 +37,12 @@ const REVIEWS_PAGE_SIZE = 10;
 const REVIEWS_PREVIEW = 3;
 const MAX_THUMBNAILS = 4;
 
-// /providers/:id. The profile is keyed by id so every bit of state (photo
+// /provider?id=7 (see lib/routes.ts). A missing or invalid id shows the
+// not-found state. The profile is keyed by id so every bit of state (photo
 // error, reviews, retries) starts fresh when the id changes.
 export default function ProviderPage() {
-  const { id } = useParams();
+  const [searchParams] = useSearchParams();
+  const id = searchParams.get("id");
   // Checked once here, not per profile, so moving between profiles doesn't
   // ask the server again.
   const ownProviderId = useOwnProviderId();

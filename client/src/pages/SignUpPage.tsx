@@ -13,7 +13,8 @@ export default function SignUpPage() {
           <p className="auth-subtitle">Sign up with your @buffalo.edu email.</p>
         </div>
         <div className="auth-form">
-          <SignUp appearance={clerkAppearance} />
+          {/* Hash routing: every step stays on /sign-up, so refresh works. */}
+          <SignUp routing="hash" appearance={clerkAppearance} />
         </div>
       </div>
     </main>
