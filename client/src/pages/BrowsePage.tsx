@@ -2,11 +2,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent, KeyboardEvent } from "react";
 import { Link, useSearchParams } from "react-router";
 import { listProviders } from "../api/providers";
+import CardMedia from "../components/CardMedia";
 import { useApi } from "../hooks/useApi";
 import { categoryLabel } from "../lib/categories";
 import {
   formatPrice,
-  initials,
   isNewProvider,
   ratingText,
 } from "../lib/format";
@@ -786,29 +786,25 @@ function ProviderCard({
   const hiddenPills = ordered.slice(MAX_CARD_PILLS);
   const hiddenText = `Also offers: ${hiddenPills.map(categoryLabel).join(", ")}`;
 
-  return (
-    <Link
-      to={`/providers/${provider.id}`}
-      state={{ fromBrowse: true }}
-      className="browse-card"
-    >
-      <div className="browse-card-media">
-        {provider.photo_url ? (
-          <img
-            className="browse-card-photo"
-            src={provider.photo_url}
-            alt=""
-            loading="lazy"
-          />
-        ) : (
-          <span className="browse-monogram" aria-hidden="true">
-            {initials(name)}
-          </span>
-        )}
-        {isNew && <span className="browse-badge">New</span>}
-      </div>
+  const to = `/providers/${provider.id}`;
+  const linkState = { fromBrowse: true };
 
-      <div className="browse-card-body">
+  // Not one big link: the photo area holds carousel buttons, and buttons
+  // can't go inside a link. The photo and the text are each a link to the
+  // provider page instead; the text link is the card's keyboard stop.
+  return (
+    <div className="browse-card">
+      <CardMedia
+        name={name}
+        servicePhotos={provider.service_photos ?? []}
+        profilePhoto={provider.photo_url}
+        to={to}
+        linkState={linkState}
+      >
+        {isNew && <span className="browse-badge">New</span>}
+      </CardMedia>
+
+      <Link to={to} state={linkState} className="browse-card-body">
         <h2 className="browse-card-name">{name}</h2>
         {/* Older rows may still hold an area the app no longer offers
             ("downtown", "off_campus"); show nothing for those. */}
@@ -843,7 +839,7 @@ function ProviderCard({
         <p className="browse-card-price">
           From {formatPrice(provider.min_price)}
         </p>
-      </div>
-    </Link>
+      </Link>
+    </div>
   );
 }
