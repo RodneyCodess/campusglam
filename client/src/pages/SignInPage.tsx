@@ -27,7 +27,9 @@ export default function SignInPage() {
               </span>
             </p>
           )}
-          <SignIn appearance={clerkAppearance} />
+          {/* Hash routing keeps every step on /sign-in (/sign-in#/factor-one),
+              so a refresh mid-sign-in still finds the page on our host. */}
+          <SignIn routing="hash" appearance={clerkAppearance} />
         </div>
       </div>
     </main>

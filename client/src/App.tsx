@@ -1,5 +1,7 @@
 import { Route, Routes } from "react-router";
 import AppLayout from "./components/AppLayout";
+import LegacyProviderRedirect from "./components/LegacyProviderRedirect";
+import { PROVIDER_PATH } from "./lib/routes";
 import AccountPage from "./pages/AccountPage";
 import RequireAuth from "./components/RequireAuth";
 import RequireProvider from "./components/RequireProvider";
@@ -20,7 +22,8 @@ function App() {
     <Routes>
       {/* Public pages */}
       <Route path="/" element={<Home />} />
-      {/* The /* lets Clerk use sub-paths like /sign-in/factor-one */}
+      {/* Clerk uses hash routing (/sign-in#/factor-one), so its steps
+          survive a refresh. The /* only catches old sub-path links. */}
       <Route path="/sign-in/*" element={<SignInPage />} />
       <Route path="/sign-up/*" element={<SignUpPage />} />
 
@@ -28,7 +31,13 @@ function App() {
       <Route element={<RequireAuth />}>
         <Route element={<AppLayout />}>
           <Route path="/browse" element={<BrowsePage />} />
-          <Route path="/providers/:id" element={<ProviderPage />} />
+          {/* Ids go in the query string (/provider?id=7) so a refresh
+              works on our host. See lib/routes.ts. */}
+          <Route path={PROVIDER_PATH} element={<ProviderPage />} />
+          <Route
+            path="/providers/:id"
+            element={<LegacyProviderRedirect />}
+          />
           <Route path="/bookings" element={<BookingsPage />} />
           <Route path="/become-a-provider" element={<BecomeProviderPage />} />
           <Route path="/account" element={<AccountPage />} />

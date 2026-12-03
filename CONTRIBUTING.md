@@ -152,9 +152,9 @@ All pages are listed in one place: `client/src/App.tsx`.
    <Route path="/favorites" element={<FavoritesPage />} />
    ```
 
-3. For a URL with an ID like `/providers/:id`, read the ID with `const { id } = useParams();` from `react-router`.
+3. **Never put an ID in the path** (no `/providers/:id`): our host can't serve those on a refresh. Use a fixed path and a query string, like `/provider?id=7`. Build the URL with a helper in `client/src/lib/routes.ts` (e.g. `providerUrl(7)`), and read the ID with `const [searchParams] = useSearchParams(); const id = searchParams.get("id");` from `react-router`. Treat a missing or invalid ID as "not found".
 4. Link to it with `<Link to="/favorites">` (not `<a href>`, which reloads the whole app). To add it to the navbar, edit the `links` list in `components/AppLayout.tsx`.
-5. If the path has no `:id`, add it to `STATIC_ROUTES` in `client/scripts/copy-spa-routes.mjs`, or opening the URL directly on the deployed site shows "Not Found".
+5. Add the path to `STATIC_ROUTES` in `client/scripts/copy-spa-routes.mjs`, or opening or refreshing the URL on the deployed site shows "Not Found".
 
 ---
 

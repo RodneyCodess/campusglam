@@ -3,6 +3,7 @@ import type { FormEvent, KeyboardEvent } from "react";
 import { Link, useSearchParams } from "react-router";
 import { listProviders } from "../api/providers";
 import CardMedia from "../components/CardMedia";
+import { providerUrl } from "../lib/routes";
 import { useApi } from "../hooks/useApi";
 import { categoryLabel } from "../lib/categories";
 import {
@@ -786,7 +787,7 @@ function ProviderCard({
   const hiddenPills = ordered.slice(MAX_CARD_PILLS);
   const hiddenText = `Also offers: ${hiddenPills.map(categoryLabel).join(", ")}`;
 
-  const to = `/providers/${provider.id}`;
+  const to = providerUrl(provider.id);
   const linkState = { fromBrowse: true };
 
   // Not one big link: the photo area holds carousel buttons, and buttons

@@ -19,6 +19,7 @@ import {
 } from "../lib/appointments";
 import { formatPrice, formatTimeRange } from "../lib/format";
 import { formatPaymentMethods } from "../lib/paymentForm";
+import { providerUrl } from "../lib/routes";
 import "../styles/bookings.css";
 import type { AppointmentListParams, MyAppointment } from "../types/provider";
 
@@ -575,7 +576,7 @@ function BookingCard({
         <div className="bookings-card-actions">
           {!deleted && (
             <Link
-              to={`/providers/${item.provider.id}`}
+              to={providerUrl(item.provider.id)}
               className="bookings-button bookings-button--quiet"
             >
               View profile

@@ -6,22 +6,28 @@
 //
 // The fix: copy dist/index.html into a folder for every page, so a real file
 // exists at each URL. React Router then reads the URL and shows the right page.
-// Pages with an ID in the URL (like /providers/:id) can't have a folder per ID,
-// so they use dist/404.html, which the host serves for any missing file.
+// Amplify does NOT serve 404.html, so a URL only survives a refresh if its
+// path is listed below. That's why pages with an ID put it in the query
+// string (/provider?id=7, see src/lib/routes.ts): the host ignores the
+// query and serves dist/provider/index.html. Clerk's sign-in/sign-up use
+// hash routing (/sign-in#/factor-one) for the same reason.
 
 import { copyFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-// Every static (no ":id") route in src/App.tsx.
+// Every route in src/App.tsx (none of them has a ":id"; ids go in the
+// query string).
 // NEW PAGES MUST BE ADDED HERE, or opening them directly will show "Not Found".
 // "/" is left out because dist/index.html already covers it.
 const STATIC_ROUTES = [
   "/sign-in",
   "/sign-up",
   "/browse",
+  "/provider",
   "/bookings",
   "/become-a-provider",
+  "/account",
   "/dashboard",
 ];
 
@@ -52,8 +58,9 @@ for (const route of STATIC_ROUTES) {
   copyFileSync(indexHtmlPath, join(folder, "index.html"));
 }
 
-// Fallback for dynamic routes like /providers/:id, Clerk sub-paths like
-// /sign-in/factor-one, and truly unknown URLs (the app shows NotFoundPage).
+// Fallback for hosts that serve 404.html for missing files (Amplify doesn't):
+// old /providers/:id links, old Clerk sub-paths like /sign-in/factor-one,
+// and truly unknown URLs (the app shows NotFoundPage).
 copyFileSync(indexHtmlPath, join(distDir, "404.html"));
 
 console.log(
